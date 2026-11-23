@@ -1,5 +1,6 @@
 use clap::Parser;
 
+mod file_processer;
 mod snapshot;
 mod time;
 

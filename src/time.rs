@@ -3,6 +3,7 @@ use crate::snapshot::Serialization;
 use std::borrow::Cow;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+#[derive(Debug)]
 pub struct Time(u64);
 
 impl Serialization for Time {
