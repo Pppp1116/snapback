@@ -1,0 +1,4 @@
+    Checking encode_macro v0.1.0 (/home/pedro/Desktop/Projects/snapback/encode_macro)
+error: could not compile `encode_macro` (lib test) due to 9 previous errors; 4 warnings emitted
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `encode_macro` (lib) due to 10 previous errors; 4 warnings emitted
