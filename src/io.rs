@@ -1,13 +1,10 @@
-use crate::{
-    error::{Result, SnapEror},
-    time::Time,
-};
+use crate::error::{Result, SnapEror};
 use std::fs::File;
 use std::io::Write;
 use std::{
     fs::OpenOptions,
     io::BufWriter,
-    path::{Path, PathBuf},
+    path::PathBuf,
     random::{Rng, SystemRng},
 };
 
@@ -19,9 +16,9 @@ fn tmp_path() -> PathBuf {
 
     let name = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
 
-    let path = PathBuf::from(format!(".snapshot/tmp/.{name}")).with_extension("tmp");
+    
 
-    path
+    PathBuf::from(format!(".snapshot/tmp/.{name}")).with_extension("tmp")
 }
 
 #[must_use = "its important to get errors so the writes are safe"]
@@ -40,13 +37,13 @@ impl SafeWriter {
             .open(&path)?;
 
         Ok(Self {
-            dst: dst,
+            dst,
             tmp_path: path,
             tmp: BufWriter::new(tmp_file),
         })
     }
     pub fn commit(&mut self, data: &[u8]) -> Result<()> {
-        self.tmp.write_all(&data)?;
+        self.tmp.write_all(data)?;
         Ok(())
     }
 
@@ -64,7 +61,7 @@ impl SafeWriter {
 
 impl Write for SafeWriter {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.tmp.write(&buf)
+        self.tmp.write(buf)
     }
     fn flush(&mut self) -> std::io::Result<()> {
         self.tmp.flush()

@@ -1,9 +1,7 @@
-use crate::error::{Result, SnapEror};
-use encode_macro::Encode;
+use crate::error::Result;
 use std::convert::AsRef;
 use std::ffi::OsStr;
 use std::ffi::OsString;
-use std::fs::File;
 use std::io::Read;
 use std::io::Write;
 use std::os::unix::ffi::OsStrExt;

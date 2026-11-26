@@ -1,8 +1,7 @@
-use crate::error::{Result, SnapEror};
-use std::collections::binary_heap::Iter;
+use crate::error::Result;
 use std::convert::AsRef;
 use std::fs::File;
-use std::io::{self, BufReader, Read};
+use std::io::Read;
 use std::path::Path;
 
 pub struct BufferIterator<F: Read, const BUFFER_SIZE: usize = { 1024 * 1024 }> {

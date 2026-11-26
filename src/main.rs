@@ -20,5 +20,5 @@ enum Commands {
 }
 
 fn main() {
-    let commands = Commands::parse();
+    let _commands = Commands::parse();
 }

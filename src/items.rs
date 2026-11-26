@@ -5,10 +5,9 @@ use crate::file_processer::FromFile;
 use crate::file_processer::IntoReader;
 use crate::io::SafeWriter;
 use crate::time::Time;
-use blake3::Hash;
 use encode_macro::Encode;
 use std::fs::File;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 #[derive(Debug, Encode, PartialEq, Eq)]
 struct ItemMetadata {
@@ -98,11 +97,11 @@ impl Footer<Unhashed> {
 }
 
 mod tests {
-    use std::path::Path;
+    
 
-    use zstd::zstd_safe::WriteBuf;
+    
 
-    use crate::{items::ItemMetadata, time::Time};
+    
 
     #[test]
     fn derive_macro() {
