@@ -2,11 +2,15 @@
 #![feature(str_as_str)]
 #![feature(negative_impls, auto_traits, with_negative_coherence)]
 #![allow(incomplete_features)]
+#![feature(random)]
 
 use clap::Parser;
 
+mod decoding;
+mod error;
 mod file_processer;
-mod snapshot;
+mod io;
+mod items;
 mod time;
 
 #[derive(Debug, Parser)]

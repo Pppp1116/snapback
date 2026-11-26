@@ -151,6 +151,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "encode_macro"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn",
+]
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -243,6 +252,7 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "clap",
+ "encode_macro",
  "thiserror",
  "zstd",
 ]

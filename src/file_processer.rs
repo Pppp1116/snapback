@@ -1,4 +1,4 @@
-use crate::snapshot::{Result, SnapEror};
+use crate::error::{Result, SnapEror};
 use std::collections::binary_heap::Iter;
 use std::convert::AsRef;
 use std::fs::File;
@@ -16,13 +16,10 @@ impl<const N: usize, R: Read> BufferIterator<R, N> {
 
         let buffer = Box::new([0u8; N]);
 
-        Ok(Self {
-            reader,
-            buffer,
-        })
+        Ok(Self { reader, buffer })
     }
 
-    pub fn next(&mut self) -> Result<Option<&[u8]>> {
+    pub fn mnext(&mut self) -> Result<Option<&[u8]>> {
         let n = self.reader.read(&mut self.buffer)?;
 
         if n == 0 {

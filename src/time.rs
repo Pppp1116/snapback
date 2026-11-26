@@ -1,29 +1,21 @@
-use crate::snapshot::Result;
-use crate::snapshot::Serialization;
-use std::borrow::Cow;
+use crate::decoding::Encode;
+use crate::error::Result;
+use encode_macro::Encode;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-#[derive(Debug)]
+#[derive(Debug, Encode, PartialEq, Eq)]
 pub struct Time(u64);
 
-impl Serialization for Time {
-    fn deserialize(source: &[u8]) -> Result<Self> {
-        let num = u64::from_le_bytes(source.try_into()?);
-
-        Ok(Time(num))
-    }
-    fn serialize(&self) -> Cow<'_, [u8]> {
-        Cow::Owned(self.0.to_le_bytes().into())
-    }
-}
-
 impl Time {
+    pub fn current() -> Result<u64> {
+        Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs())
+    }
     pub fn time(&self) -> SystemTime {
         UNIX_EPOCH + Duration::from_secs(self.0)
     }
 
     pub fn new() -> Result<Self> {
-        let time = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+        let time = Time::current()?;
 
         Ok(Time(time))
     }
