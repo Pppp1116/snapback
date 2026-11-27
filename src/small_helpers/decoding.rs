@@ -1,4 +1,4 @@
-use crate::error::Result;
+use crate::small_helpers::error::Result;
 use std::convert::AsRef;
 use std::ffi::OsStr;
 use std::ffi::OsString;

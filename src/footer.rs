@@ -1,14 +1,13 @@
-use crate::decoding::Encode;
-use crate::error::{Result, SnapEror};
-use crate::file_processer::BufferIterator;
-use crate::file_processer::FromFile;
-use crate::file_processer::IntoReader;
-use crate::io_operations::SafeWriter;
-use crate::time::Time;
+use crate::small_helpers::decoding::Encode;
+use crate::small_helpers::error::{Result, SnapEror};
+use crate::io::readers::{BufferIterator,FromFile,IntoReader};
+use crate::io::{atomic_writer::AtommicWriter, hash_writer::HashWriter};
+use crate::small_helpers::time::Time;
 use encode_macro::Encode;
 use std::fs::File;
 use std::path::PathBuf;
 
+//Metadata related to an File
 #[derive(Debug, Encode, PartialEq, Eq, Clone)]
 struct ItemMetadata {
     path: PathBuf,
@@ -26,6 +25,7 @@ impl ItemMetadata {
     }
 }
 
+//A [Hash] in bytes
 type HashBytes = [u8; 32];
 
 #[derive(Encode, Debug, PartialEq, Eq)]
@@ -60,7 +60,7 @@ impl Footer<Unhashed> {
         let mut contents_hasher = blake3::Hasher::new();
         let reader = FromFile(&self.metadata.path).into_reader()?;
 
-        let mut file = SafeWriter::new(self.uncompressed_hash.0)?;
+        let mut file = AtommicWriter::new(self.uncompressed_hash.0)?;
         let mut iter = BufferIterator::<File>::new(reader)?;
 
         let mut pos = 0;
@@ -88,8 +88,12 @@ impl Footer<Unhashed> {
             times: self.times,
         };
 
+        let offset_before_header = file.current_offset()?;
         //save header
         header.encode(&mut file)?;
+
+
+        HashWriter::new(dst)
         //close the file
         file.finalize()?;
 
@@ -106,9 +110,9 @@ impl Footer<Unhashed> {
 
 #[cfg(test)]
 mod tests {
-    use crate::decoding::Encode;
+    use crate::small_helpers::decoding::Encode;
     use crate::footer::{Footer, Hashed, ItemMetadata};
-    use crate::time::Time;
+    use crate::small_helpers::time::Time;
     use std::fs::{self, File, OpenOptions};
     use std::io::{Seek, Write};
     use std::path::Path;

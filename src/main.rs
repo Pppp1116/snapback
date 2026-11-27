@@ -5,13 +5,9 @@
 #![feature(random)]
 
 use clap::Parser;
-
-mod decoding;
-mod error;
-mod file_processer;
 mod footer;
-mod io_operations;
-mod time;
+mod io;
+mod small_helpers;
 
 #[derive(Debug, Parser)]
 #[command(version, about = "A local backup engine for linux")]

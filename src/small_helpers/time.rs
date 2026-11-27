@@ -1,7 +1,7 @@
-use crate::decoding::Encode;
-use crate::error::Result;
+use crate::small_helpers::error::Result;
 use encode_macro::Encode;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use crate::small_helpers::decoding::Encode;
 
 #[derive(Debug, Encode, PartialEq, Eq, Clone)]
 pub struct Time(u64);

@@ -1,4 +1,4 @@
-use crate::error::Result;
+use crate::small_helpers::error::Result;
 use std::convert::AsRef;
 use std::fs::File;
 use std::io::Read;
@@ -53,7 +53,7 @@ impl<T: AsRef<Path>> IntoReader for FromFile<T> {
 mod tests {
     use std::io::Cursor;
 
-    use crate::file_processer::BufferIterator;
+    use crate::io::readers::BufferIterator;
 
     struct Banana<'a> {
         batata: &'a [u8],
@@ -74,6 +74,6 @@ mod tests {
             bytes.extend_from_slice(item);
         }
 
-        assert_eq!(banana.batata, bytes);
+        assert_eq!(banana.batata, bytes)
     }
 }

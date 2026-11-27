@@ -1,5 +1,8 @@
-use crate::error::{Result, SnapEror};
+use crate::small_helpers::error::{Result, SnapEror};
+use crate::small_helpers::tmp::tmp_path;
+use blake3::Hash;
 use std::fs::File;
+use std::hash::Hasher;
 use std::io::{Seek, Write};
 use std::path::Path;
 use std::{
@@ -8,26 +11,14 @@ use std::{
     path::PathBuf,
     random::{Rng, SystemRng},
 };
-
-#[inline]
-fn tmp_path(dst: &Path) -> PathBuf {
-    let mut rng = SystemRng;
-    let mut bytes = [0u8; 16];
-    rng.fill_bytes(&mut bytes);
-
-    let name = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
-
-    dst.with_file_name(format!(".{name}.tmp"))
-}
-
 #[must_use = "its important to get errors so the writes are safe"]
-pub struct SafeWriter {
+pub struct AtommicWriter {
     dst: PathBuf,
     tmp_path: PathBuf,
     tmp: BufWriter<File>,
 }
 
-impl SafeWriter {
+impl AtommicWriter {
     pub fn new(dst: PathBuf) -> Result<Self> {
         let path = tmp_path(&dst);
         let tmp_file = OpenOptions::new()
@@ -47,6 +38,9 @@ impl SafeWriter {
         Ok(pos)
     }
 
+    pub fn current_offset(&mut self) -> Result<u64> {
+        self.tmp.stream_position().map_err(Into::into)
+    }
     pub fn finalize(mut self) -> Result<()> {
         self.tmp.flush()?;
         self.tmp.get_ref().sync_all()?;
@@ -59,7 +53,7 @@ impl SafeWriter {
     }
 }
 
-impl Write for SafeWriter {
+impl Write for AtommicWriter {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         self.tmp.write(buf)
     }
