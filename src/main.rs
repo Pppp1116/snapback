@@ -9,8 +9,8 @@ use clap::Parser;
 mod decoding;
 mod error;
 mod file_processer;
-mod io;
-mod items;
+mod footer;
+mod io_operations;
 mod time;
 
 #[derive(Debug, Parser)]

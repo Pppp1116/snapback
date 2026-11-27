@@ -7,7 +7,7 @@ use std::io::Write;
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 
-pub trait Encode {
+pub(crate) trait Encode {
     const ENCODE_SIZE: Option<usize>;
 
     fn encode<W: std::io::Write>(&self, writter: &mut W) -> Result<()>;

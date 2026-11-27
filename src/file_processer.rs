@@ -18,7 +18,7 @@ impl<const N: usize, R: Read> BufferIterator<R, N> {
         Ok(Self { reader, buffer })
     }
 
-    pub fn mnext(&mut self) -> Result<Option<&[u8]>> {
+    pub fn next(&mut self) -> Result<Option<&[u8]>> {
         let n = self.reader.read(&mut self.buffer)?;
 
         if n == 0 {
@@ -46,5 +46,34 @@ impl<T: AsRef<Path>> IntoReader for FromFile<T> {
         let file = File::open(path)?;
 
         Ok(file)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use crate::file_processer::BufferIterator;
+
+    struct Banana<'a> {
+        batata: &'a [u8],
+    }
+    impl<'a> Banana<'a> {
+        fn new(batata: &'a [u8]) -> Self {
+            Self { batata }
+        }
+    }
+    fn test() {
+        let banana = Banana::new(b"batatinha,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,jakdjljaljdf");
+
+        let mut buf = BufferIterator::<Cursor<&[u8]>, 3>::new(Cursor::new(banana.batata)).unwrap();
+
+        let mut bytes = Vec::new();
+
+        while let Some(item) = buf.next().unwrap() {
+            bytes.extend_from_slice(item);
+        }
+
+        assert_eq!(banana.batata, bytes);
     }
 }

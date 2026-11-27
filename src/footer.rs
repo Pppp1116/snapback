@@ -3,13 +3,13 @@ use crate::error::{Result, SnapEror};
 use crate::file_processer::BufferIterator;
 use crate::file_processer::FromFile;
 use crate::file_processer::IntoReader;
-use crate::io::SafeWriter;
+use crate::io_operations::SafeWriter;
 use crate::time::Time;
 use encode_macro::Encode;
 use std::fs::File;
 use std::path::PathBuf;
 
-#[derive(Debug, Encode, PartialEq, Eq)]
+#[derive(Debug, Encode, PartialEq, Eq, Clone)]
 struct ItemMetadata {
     path: PathBuf,
     time: Time,
@@ -28,14 +28,15 @@ impl ItemMetadata {
 
 type HashBytes = [u8; 32];
 
-#[derive(Encode)]
+#[derive(Encode, Debug, PartialEq, Eq)]
 struct Unhashed(PathBuf);
-#[derive(Encode, Debug)]
+#[derive(Encode, Debug, PartialEq, Eq)]
 struct Hashed {
     zip_hash: HashBytes,
     contents_hash: HashBytes,
 }
-#[derive(Encode, Debug)]
+
+#[derive(Encode, Debug, PartialEq, Eq, Clone)]
 struct Footer<State = Unhashed> {
     uncompressed_hash: State,
     metadata: ItemMetadata,
@@ -43,7 +44,7 @@ struct Footer<State = Unhashed> {
 }
 
 impl Footer<Unhashed> {
-    fn new(path: impl Into<PathBuf>, dst: PathBuf) -> Result<Self> {
+    pub fn new(path: impl Into<PathBuf>, dst: PathBuf) -> Result<Self> {
         let metadata = ItemMetadata::new(path)?;
 
         Ok(Self {
@@ -53,24 +54,24 @@ impl Footer<Unhashed> {
         })
     }
 
-    ///holds the contents on a tmp file
-    #[must_use = "dont forget to run writer.finalize"]
-    fn create(self, dst: PathBuf) -> Result<()> {
+    ///inner private method used for tests
+    fn create_inner(self) -> Result<Footer<Hashed>> {
         let mut zip_hasher = blake3::Hasher::new();
         let mut contents_hasher = blake3::Hasher::new();
         let reader = FromFile(&self.metadata.path).into_reader()?;
 
-        let mut file = SafeWriter::new(dst)?;
+        let mut file = SafeWriter::new(self.uncompressed_hash.0)?;
         let mut iter = BufferIterator::<File>::new(reader)?;
 
-        while let Some(item) = iter.mnext()? {
+        let mut pos = 0;
+        while let Some(item) = iter.next()? {
             let encoded = zstd::encode_all(item, 20).map_err(|_| SnapEror::EncodeError)?;
 
             //hash the encoded and raw
             contents_hasher.update(item);
             zip_hasher.update(&encoded);
 
-            file.commit(&encoded)?;
+            pos = file.commit(&encoded)?;
         }
 
         let zip = zip_hasher.finalize();
@@ -88,20 +89,31 @@ impl Footer<Unhashed> {
         };
 
         //save header
-        header.encode(&mut file);
+        header.encode(&mut file)?;
         //close the file
         file.finalize()?;
 
+        Ok(header)
+    }
+
+    ///holds the contents on a tmp file
+    #[must_use = "dont forget to run writer.finalize"]
+    pub fn create(self) -> Result<()> {
+        let _ = self.create_inner();
         Ok(())
     }
 }
 
+#[cfg(test)]
 mod tests {
-    
-
-    
-
-    
+    use crate::decoding::Encode;
+    use crate::footer::{Footer, Hashed, ItemMetadata};
+    use crate::time::Time;
+    use std::fs::{self, File, OpenOptions};
+    use std::io::{Seek, Write};
+    use std::path::Path;
+    use std::time::{SystemTime, UNIX_EPOCH};
+    use tempfile::{tempdir, tempfile};
 
     #[test]
     fn derive_macro() {
@@ -111,9 +123,36 @@ mod tests {
             time: Time::new().unwrap(),
         };
         let mut vec = Vec::new();
-        let bytes = meta.encode(&mut vec).unwrap();
+        meta.encode(&mut vec).unwrap();
 
         let from_b = ItemMetadata::decode(&mut vec.as_slice()).unwrap();
         assert_eq!(meta, from_b)
+    }
+
+    #[test]
+    fn create() {
+        let dir = tempdir().unwrap();
+        let src = dir.path().join("src");
+        let dst = dir.path().join("result");
+
+        let data = b"jonh likes potatos i trow potatos to jonh";
+        let mut file = OpenOptions::new()
+            .create(true)
+            .write(true)
+            .open(&src)
+            .unwrap();
+
+        file.write_all(data).unwrap();
+
+        let footer = Footer::new(src, dst.clone()).unwrap();
+
+        let footer = footer.create_inner().unwrap();
+
+        let mut file = File::open(dst).unwrap();
+        file.seek(std::io::SeekFrom::End(-(footer_size as i64)))
+            .unwrap();
+        let rfooter = Footer::<Hashed>::decode(&mut file).unwrap();
+
+        assert_eq!(footer, rfooter)
     }
 }

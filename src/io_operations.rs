@@ -1,6 +1,7 @@
 use crate::error::{Result, SnapEror};
 use std::fs::File;
-use std::io::Write;
+use std::io::{Seek, Write};
+use std::path::Path;
 use std::{
     fs::OpenOptions,
     io::BufWriter,
@@ -9,16 +10,14 @@ use std::{
 };
 
 #[inline]
-fn tmp_path() -> PathBuf {
+fn tmp_path(dst: &Path) -> PathBuf {
     let mut rng = SystemRng;
     let mut bytes = [0u8; 16];
     rng.fill_bytes(&mut bytes);
 
     let name = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
 
-    
-
-    PathBuf::from(format!(".snapshot/tmp/.{name}")).with_extension("tmp")
+    dst.with_file_name(format!(".{name}.tmp"))
 }
 
 #[must_use = "its important to get errors so the writes are safe"]
@@ -30,7 +29,7 @@ pub struct SafeWriter {
 
 impl SafeWriter {
     pub fn new(dst: PathBuf) -> Result<Self> {
-        let path = tmp_path();
+        let path = tmp_path(&dst);
         let tmp_file = OpenOptions::new()
             .create_new(true)
             .write(true)
@@ -42,9 +41,10 @@ impl SafeWriter {
             tmp: BufWriter::new(tmp_file),
         })
     }
-    pub fn commit(&mut self, data: &[u8]) -> Result<()> {
+    pub fn commit(&mut self, data: &[u8]) -> Result<u64> {
         self.tmp.write_all(data)?;
-        Ok(())
+        let pos = self.tmp.stream_position()?;
+        Ok(pos)
     }
 
     pub fn finalize(mut self) -> Result<()> {

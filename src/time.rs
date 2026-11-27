@@ -3,7 +3,7 @@ use crate::error::Result;
 use encode_macro::Encode;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-#[derive(Debug, Encode, PartialEq, Eq)]
+#[derive(Debug, Encode, PartialEq, Eq, Clone)]
 pub struct Time(u64);
 
 impl Time {
