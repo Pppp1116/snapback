@@ -1,16 +1,12 @@
+use std::fs::{File, OpenOptions};
+use std::hash::Hasher;
+use std::io::{BufWriter, Seek, Write};
+use std::path::{Path, PathBuf};
+use std::random::{Rng, SystemRng};
+
 use blake3::Hash;
 
 use crate::small_helpers::error::{Result, SnapEror};
-use std::fs::File;
-use std::hash::Hasher;
-use std::io::{Seek, Write};
-use std::path::Path;
-use std::{
-    fs::OpenOptions,
-    io::BufWriter,
-    path::PathBuf,
-    random::{Rng, SystemRng},
-};
 
 pub trait CryptHasher {
     type Output;
@@ -33,8 +29,11 @@ impl CryptHasher for blake3::Hasher {
         blake3::Hasher::finalize(&self)
     }
 }
+
+///[`HashWriter`] is a writer that hashes everyting it writes
+/// when finalize is called it returns the hash
 pub struct HashWriter<W: Write, H = blake3::Hasher> {
-    dst: W,
+    dst: BufWriter<W>,
     hash: H,
 }
 
@@ -49,7 +48,10 @@ impl<W: Write, H> Write for HashWriter<W, H> {
 
 impl<W: Write, H: CryptHasher> HashWriter<W, H> {
     pub fn with_hasher(dst: W, hash: H) -> HashWriter<W, H> {
-        Self { dst, hash }
+        Self {
+            dst: BufWriter::new(dst),
+            hash,
+        }
     }
     pub fn commit(&mut self, data: &impl AsRef<[u8]>) -> Result<()> {
         self.write_all(&data.as_ref())?;
@@ -57,14 +59,17 @@ impl<W: Write, H: CryptHasher> HashWriter<W, H> {
 
         Ok(())
     }
-    pub fn finalize(self) -> H::Output {
-        self.hash.finalize()
+    //return the hash and flush the buffer
+    pub fn finalize(mut self) -> Result<H::Output> {
+        self.dst.flush()?;
+        let hash = self.hash.finalize();
+        Ok(hash)
     }
 }
 impl<W: Write> HashWriter<W, blake3::Hasher> {
     pub fn new(dst: W) -> Self {
         Self {
-            dst,
+            dst: BufWriter::new(dst),
             hash: blake3::Hasher::new(),
         }
     }
