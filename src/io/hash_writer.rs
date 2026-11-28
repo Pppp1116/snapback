@@ -74,3 +74,39 @@ impl<W: Write> HashWriter<W, blake3::Hasher> {
         }
     }
 }
+
+#[cfg(test)]
+mod test {
+    use std::io::Write;
+
+    use crate::io::hash_writer::HashWriter;
+
+    fn check_if_hashes_correct() {
+        let mut vec = Vec::new();
+        let mut hasher = HashWriter::new(&mut vec);
+        let person = Vec::from(b"You know, Pearson, I was just telling Lenny about the time we were stuck outside Cheyenne during that blizzard in '84. We didn't have a scrap of meat left, just two tins of lard and a bag of coffee beans that had gone mostly green.");
+
+        hasher.write_all(&person).unwrap();
+
+        let sec = Vec::from(b"(scoffs, wiping his hands on his apron) Please, Mr. Matthews. A man of my culinary background doesn't need to hear horror stories about lard. Back in the Navy, I once fed forty men for three weeks on nothing but hardtack, pickled cabbage, and whatever gulls were foolish enough to land on the rigging.");
+
+        hasher.write_all(&sec).unwrap();
+
+        let hash = hasher.finalize().unwrap();
+
+        let mut cmp_hash = blake3::Hasher::new();
+        cmp_hash.update(&person);
+        cmp_hash.update(&sec);
+
+        let cmp_hash = cmp_hash.finalize();
+
+        assert_eq!(cmp_hash, hash);
+        let mut total = Vec::new();
+        total.push(person);
+        total.push(sec);
+
+        let total = total.into_iter().flatten().collect::<Vec<u8>>();
+
+        assert_eq!(total, vec);
+    }
+}
