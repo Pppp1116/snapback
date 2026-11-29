@@ -1,6 +1,6 @@
 use std::fs::{File, OpenOptions};
 use std::hash::Hasher;
-use std::io::{BufWriter, Seek, Write};
+use std::io::{BufWriter, Cursor, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::random::{Rng, SystemRng};
 
@@ -17,7 +17,8 @@ pub struct AtommicWriter {
 }
 
 impl AtommicWriter {
-    pub fn new(dst: PathBuf) -> Result<Self> {
+    pub fn new(dst: impl Into<PathBuf>) -> Result<Self> {
+        let dst = dst.into();
         let path = tmp_path(&dst);
         let tmp_file = OpenOptions::new()
             .create_new(true)
@@ -39,7 +40,10 @@ impl AtommicWriter {
     pub fn current_offset(&mut self) -> Result<u64> {
         self.tmp.stream_position().map_err(Into::into)
     }
-    pub fn finalize(mut self) -> Result<()> {
+}
+
+impl Finalize for AtommicWriter {
+    fn finalize(mut self) -> Result<()> {
         self.tmp.flush()?;
         self.tmp.get_ref().sync_all()?;
 
@@ -59,15 +63,33 @@ impl Write for AtommicWriter {
         self.tmp.flush()
     }
 }
+impl Seek for AtommicWriter {
+    fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
+        self.tmp.seek(pos)
+    }
+}
+
+pub trait Finalize {
+    fn finalize(self) -> Result<()>;
+}
+
+/// some traits for tests
+#[cfg(test)]
+impl Finalize for &mut Cursor<Vec<u8>> {
+    fn finalize(self) -> Result<()> {
+        Ok(())
+    }
+}
 
 #[cfg(test)]
 mod tests {
     use std::fs::{File, OpenOptions};
     use std::io::{Read, Write};
 
+    use bolero::check;
     use zstd::zstd_safe::WriteBuf;
 
-    use crate::io::atomic_writer::AtommicWriter;
+    use crate::io::atomic_writer::{AtommicWriter, Finalize};
 
     #[test]
     fn normal_write() {

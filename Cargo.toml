@@ -13,7 +13,19 @@ toml = "1.2.3"
 zstd = "0.14.4"
 
 [dev-dependencies]
+bolero = "0.13.7"
 color-backtrace = "0.7.4"
 tempfile = "3.27.0"
 
+[patch.crates-io]
+bolero-generator-derive = { git = "https://github.com/camshaft/bolero.git", rev = "968b6b3" }
 
+[profile.fuzz]
+inherits = "dev"
+opt-level = 3
+codegen-units = 1
+
+[profile.test]
+debug = 2
+opt-level = 0
+strip = "none"

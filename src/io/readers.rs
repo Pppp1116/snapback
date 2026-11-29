@@ -1,19 +1,20 @@
-use crate::small_helpers::error::Result;
 use std::convert::AsRef;
 use std::fs::File;
-use std::io::Read;
+use std::io::{Read, Seek};
 use std::path::Path;
 
-pub struct BufferIterator<F: Read, const BUFFER_SIZE: usize = { 1024 * 1024 }> {
+use crate::small_helpers::error::Result;
+
+pub struct BufferIterator<F: Read + Seek, const BUFFER_SIZE: usize = { 1024 * 1024 }> {
     reader: F,
     buffer: Box<[u8]>,
 }
 
-impl<const N: usize, R: Read> BufferIterator<R, N> {
+impl<const N: usize, R: Read + Seek> BufferIterator<R, N> {
     pub fn new(reader: R) -> Result<Self> {
         const { assert!(N != 0) }
 
-        let buffer = Box::new([0u8; N]);
+        let buffer = vec![0u8; N].into_boxed_slice();
 
         Ok(Self { reader, buffer })
     }
@@ -26,6 +27,10 @@ impl<const N: usize, R: Read> BufferIterator<R, N> {
         }
 
         Ok(Some(&self.buffer[..n]))
+    }
+    pub fn reset(&mut self) -> Result<()> {
+        self.reader.rewind()?;
+        Ok(())
     }
 }
 
@@ -63,7 +68,8 @@ mod tests {
             Self { batata }
         }
     }
-    fn test() {
+    #[test]
+    fn test_buffer_iter() {
         let banana = Banana::new(b"batatinha,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,jakdjljaljdf");
 
         let mut buf = BufferIterator::<Cursor<&[u8]>, 3>::new(Cursor::new(banana.batata)).unwrap();
@@ -75,5 +81,18 @@ mod tests {
         }
 
         assert_eq!(banana.batata, bytes)
+    }
+    #[test]
+    fn test_buffer_iter_round() {
+        bolero::check!().with_type::<Vec<u8>>().for_each(|data| {
+            let mut iter = BufferIterator::<_, 3>::new(Cursor::new(data)).unwrap();
+
+            let mut finale = Vec::new();
+            while let Some(item) = iter.next().unwrap() {
+                finale.extend_from_slice(item);
+            }
+
+            assert_eq!(&finale, data);
+        });
     }
 }

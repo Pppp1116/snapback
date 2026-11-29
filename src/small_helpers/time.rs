@@ -1,8 +1,13 @@
-use crate::small_helpers::error::Result;
-use encode_macro::Encode;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use crate::small_helpers::decoding::Encode;
 
+#[cfg(test)]
+use bolero::TypeGenerator;
+use encode_macro::Encode;
+
+use crate::small_helpers::decoding::Encode;
+use crate::small_helpers::error::Result;
+
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Encode, PartialEq, Eq, Clone)]
 pub struct Time(u64);
 

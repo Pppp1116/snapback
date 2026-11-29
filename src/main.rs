@@ -8,8 +8,9 @@ use clap::Parser;
 use small_helpers::error::Result;
 
 use crate::small_helpers::config::Config;
-mod footer;
+
 mod io;
+mod items;
 mod small_helpers;
 
 #[derive(Debug, Parser)]

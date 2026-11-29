@@ -1,0 +1,266 @@
+use std::fs::{self, File, OpenOptions};
+use std::io::{BufWriter, Read, Seek, Write};
+use std::path::PathBuf;
+
+#[cfg(test)]
+use bolero::TypeGenerator;
+#[cfg(test)]
+use bolero::generator::*;
+use encode_macro::Encode;
+
+use crate::io::atomic_writer::{AtommicWriter, Finalize};
+use crate::io::hash_writer::HashWriter;
+use crate::io::readers::{BufferIterator, FromFile, IntoReader};
+use crate::small_helpers::decoding::Encode;
+use crate::small_helpers::error::{Result, SnapEror};
+use crate::small_helpers::time::Time;
+
+//Metadata related to an File
+#[derive(Debug, Encode, PartialEq, Eq, Clone)]
+#[cfg_attr(test, derive(TypeGenerator))]
+struct ItemMetadata {
+    #[cfg_attr(test, generator(produce::<String>().map_gen(PathBuf::from)))]
+    path: PathBuf,
+    time: Time,
+}
+
+impl ItemMetadata {
+    pub fn new(path: impl Into<PathBuf>) -> Result<Self> {
+        let time = Time::new()?;
+        let path = path.into();
+
+        if path.is_empty() {
+            return Err(SnapEror::EmptyPath);
+        }
+
+        Ok(Self {
+            path: path.into(),
+            time,
+        })
+    }
+}
+
+//A [Hash] in bytes
+type HashBytes = [u8; 32];
+
+#[derive(Encode, Debug, PartialEq, Eq)]
+#[cfg_attr(test, derive(TypeGenerator, Clone))]
+struct Unhashed(#[cfg_attr(test, generator(produce::<String>().map_gen(PathBuf::from)))] PathBuf);
+
+#[derive(Encode, Debug, PartialEq, Eq)]
+#[cfg_attr(test, derive(TypeGenerator, Clone))]
+struct Hashed {
+    zip_hash: HashBytes,
+    contents_hash: HashBytes,
+}
+
+#[derive(Encode, Debug, PartialEq, Eq, Clone)]
+#[cfg_attr(test, derive(TypeGenerator))]
+struct Footer<State = Unhashed> {
+    hash: State,
+    metadata: ItemMetadata,
+    times: u32,
+}
+
+impl Footer<Unhashed> {
+    pub fn new(path: impl Into<PathBuf>, dst: PathBuf) -> Result<Self> {
+        let metadata = ItemMetadata::new(path)?;
+
+        Ok(Self {
+            hash: Unhashed(dst),
+            times: 0.try_into()?,
+            metadata,
+        })
+    }
+
+    ///inner private method used for tests
+    fn create_inner<R: Read + Seek, W: Write + Seek + Finalize>(
+        self,
+        reader: &mut R,
+        mut dst: W,
+    ) -> Result<Footer<Hashed>> {
+        let mut zip_hasher = blake3::Hasher::new();
+        let mut contents_hasher = blake3::Hasher::new();
+
+        let mut hash_writer = HashWriter::new(&mut dst);
+        let mut iter = BufferIterator::<_>::new(reader)?;
+
+        let mut encoder = zstd::stream::write::Encoder::new(&mut hash_writer, 20)?;
+        //hash both the zipped contents plus the normal ones
+        //append to a file using th atomic writer
+        while let Some(item) = iter.next()? {
+            contents_hasher.update(item);
+            encoder.write_all(item)?;
+        }
+
+        encoder.finish()?;
+        contents_hasher.finalize();
+
+        let zip_hash = hash_writer.finalize()?;
+        let contents_hash = contents_hasher.finalize();
+
+        let hashes = Hashed {
+            zip_hash: *zip_hash.as_bytes(),
+            contents_hash: *contents_hash.as_bytes(),
+        };
+
+        let header = Footer::<Hashed> {
+            hash: hashes,
+            metadata: self.metadata,
+            times: self.times,
+        };
+
+        //save the offset
+        let offset_before_header = dst.stream_position()?;
+        //save header
+        header.encode(&mut dst)?;
+
+        //create a hash writer to write the offset
+        let mut writer = HashWriter::new(&mut dst);
+        writer.commit(&offset_before_header.to_le_bytes())?;
+
+        // write the hash of offset to protect against forging
+        let hash = writer.finalize()?;
+        dst.write_all(hash.as_bytes())?;
+
+        //close the file
+        dst.finalize()?;
+
+        Ok(header)
+    }
+
+    ///holds the contents on a tmp file
+    #[must_use = "dont forget to run writer.finalize"]
+    pub fn create(self) -> Result<()> {
+        let mut reader = FromFile(&self.metadata.path).into_reader()?;
+        let dst = AtommicWriter::new(&self.hash.0)?;
+        let _ = self.create_inner(&mut reader, dst)?;
+
+        Ok(())
+    }
+    pub fn get_offset<R: Read + Seek>(reader: &mut R) -> Result<u64> {
+        const BEFORE_OFFSET: i64 = -(size_of::<u64>() as i64 + blake3::OUT_LEN as i64);
+        //go before the offset
+
+        reader.seek(std::io::SeekFrom::End(BEFORE_OFFSET))?;
+        let mut offset = [0u8; size_of::<u64>()];
+        let mut hash = [0u8; 32];
+
+        reader.read_exact(&mut offset)?;
+        reader.read_exact(&mut hash)?;
+
+        let owned_my_hash = blake3::hash(&offset);
+        let my_hash = owned_my_hash.as_slice();
+
+        if my_hash != hash {
+            return Err(SnapEror::CorruptedFile("possible forged offset".into()));
+        }
+
+        let offset = u64::from_le_bytes(offset);
+        reader.seek(std::io::SeekFrom::Start(offset))?;
+
+        Ok(offset)
+    }
+    fn restore<R: Seek + Read, W: Write>(
+        reader: &mut R,
+        contents_dst: &mut W,
+    ) -> Result<Footer<Hashed>> {
+        let offset = Footer::get_offset(reader)?;
+        let footer = Footer::<Hashed>::decode(reader)?;
+
+        reader.rewind()?;
+        let mut limited = reader.take(offset);
+        let mut iter = BufferIterator::<_>::new(&mut limited)?;
+
+        let mut comp_hash = blake3::Hasher::new();
+
+        let mut dst_buf_writter = BufWriter::new(contents_dst);
+        let mut decoder = zstd::stream::write::Decoder::new(dst_buf_writter)?;
+
+        while let Some(data) = iter.next()? {
+            comp_hash.update(data);
+            decoder.write_all(data)?;
+        }
+
+        decoder.flush()?;
+
+        let comp_hash = comp_hash.finalize();
+
+        if *comp_hash.as_bytes() != footer.hash.zip_hash {
+            return Err(SnapEror::CorruptedFile(
+                "file zipped contents potentially currupted".into(),
+            ));
+        }
+
+        Ok(footer)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs::{self, File, OpenOptions};
+    use std::io::{Cursor, Seek, Write};
+    use std::path::Path;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use encode_macro::Encode;
+    use tempfile::{tempdir, tempfile};
+
+    use crate::io::atomic_writer::AtommicWriter;
+    use crate::io::readers::{FromFile, IntoReader};
+    use crate::items::footer::{Footer, Hashed, Unhashed};
+    use crate::small_helpers::decoding::Encode;
+    use crate::small_helpers::time::Time;
+
+    #[test]
+    fn create() {
+        let dir = tempdir().unwrap();
+        let src = dir.path().join("src");
+        let dst = dir.path().join("result");
+
+        let data = b"jonh likes potatos i trow potatos to jonh";
+        let mut file = OpenOptions::new()
+            .create(true)
+            .write(true)
+            .open(&src)
+            .unwrap();
+
+        file.write_all(data).unwrap();
+
+        let footer = Footer::new(src, dst.clone()).unwrap();
+
+        let mut file = FromFile(footer.metadata.path.clone())
+            .into_reader()
+            .unwrap();
+        let writer = AtommicWriter::new(&dst).unwrap();
+        let footer = footer.create_inner(&mut file, writer).unwrap();
+
+        let mut file = File::open(dst).unwrap();
+
+        Footer::get_offset(&mut file).unwrap();
+
+        let n_footer = Footer::<Hashed>::decode(&mut file).unwrap();
+
+        assert_eq!(n_footer, footer)
+    }
+    #[test]
+    fn round_trip() {
+        //todo i mighlt mess up bcs i use self.metadata.path and some inner fn prop wants to read t
+        //t
+        bolero::check!()
+            .with_type::<(Footer<Unhashed>, Vec<u8>)>()
+            .cloned()
+            .for_each(|(footer, file_data)| {
+                let mut source = Cursor::new(&file_data);
+                let mut archive = Cursor::new(Vec::new());
+
+                let footer = footer.create_inner(&mut source, &mut archive).unwrap();
+
+                let mut restored = Vec::new();
+                let read_back = Footer::restore(&mut archive, &mut restored).unwrap();
+
+                assert_eq!(footer, read_back, "footer mismatched");
+                assert_eq!(file_data, restored, "contents differ")
+            });
+    }
+}

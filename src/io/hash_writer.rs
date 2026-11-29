@@ -37,9 +37,11 @@ pub struct HashWriter<W: Write, H = blake3::Hasher> {
     hash: H,
 }
 
-impl<W: Write, H> Write for HashWriter<W, H> {
+impl<W: Write, H: CryptHasher> Write for HashWriter<W, H> {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.dst.write(buf)
+        let n = self.dst.write(buf)?;
+        self.hash.update(&buf[..n]);
+        Ok(n)
     }
     fn flush(&mut self) -> std::io::Result<()> {
         self.dst.flush()
@@ -55,8 +57,6 @@ impl<W: Write, H: CryptHasher> HashWriter<W, H> {
     }
     pub fn commit(&mut self, data: &impl AsRef<[u8]>) -> Result<()> {
         self.write_all(&data.as_ref())?;
-        self.hash.update(data);
-
         Ok(())
     }
     //return the hash and flush the buffer
@@ -77,7 +77,7 @@ impl<W: Write> HashWriter<W, blake3::Hasher> {
 
 #[cfg(test)]
 mod test {
-    use std::io::Write;
+    use std::{hash::Hash, io::{Cursor, Write}};
 
     use crate::io::hash_writer::HashWriter;
 
@@ -108,5 +108,23 @@ mod test {
         let total = total.into_iter().flatten().collect::<Vec<u8>>();
 
         assert_eq!(total, vec);
+    }
+    #[test]
+    fn test_write_hash_update() {
+        bolero::check!()
+            .with_type::<Vec<u8>>()
+            .cloned()
+            .for_each(|contents| {
+                let mut vec = Cursor::new(Vec::new());
+
+                let mut writer = HashWriter::new(vec);
+
+                writer.write(&contents).unwrap();
+
+                let hash = blake3::hash(&contents);
+
+                let finale = writer.finalize().unwrap();
+                assert_eq!(hash, finale)
+            })
     }
 }

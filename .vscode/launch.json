@@ -1,0 +1,24 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Debug footer round_trip",
+            "type": "lldb",
+            "request": "launch",
+            "program": "${workspaceFolder}/target/debug/build/snapback/750bb4cbc2784594/out/snapback-750bb4cbc2784594",
+            "args": [
+                "items::footer::tests::round_trip",
+                "--exact",
+                "--nocapture"
+            ],
+            "env": {
+                "BOLERO_RANDOM_SEED": "40036063134610278519797380067447644773",
+                "RUST_BACKTRACE": "1"
+            },
+            "preRunCommands": [
+                "breakpoint set --file src/items/footer.rs --line 246"
+            ],
+            "cwd": "${workspaceFolder}"
+        }
+    ]
+}

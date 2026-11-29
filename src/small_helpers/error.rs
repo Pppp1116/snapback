@@ -6,20 +6,20 @@ use std::time::SystemTimeError;
 
 #[derive(thiserror::Error)]
 pub enum SnapEror {
-    #[error("TomlDeserializer: 0")]
+    #[error("TomlDeserializer: {0}")]
     TomlDeserializer(#[from] toml::de::Error),
 
     #[error("TomlSerializer")]
     TomlSerializer(#[from] toml::ser::Error),
-    #[error("custom 0")]
+    #[error("custom {0}")]
     Custom(String),
-    #[error("slice error: 0")]
+    #[error("slice error: {0}")]
     Conversion(#[from] TryFromSliceError),
-    #[error("system time: 0")]
+    #[error("system time: {0}")]
     SystemTime(#[from] SystemTimeError),
-    #[error("try from int error: 0")]
+    #[error("try from int error: {0}")]
     IntError(#[from] TryFromIntError),
-    #[error("utf8 :0")]
+    #[error("utf8: {0}")]
     Utf(#[from] FromUtf8Error),
     #[error("IO error: {source}\n \n{backtrace}")]
     Io {
@@ -27,9 +27,12 @@ pub enum SnapEror {
         source: std::io::Error,
         backtrace: Backtrace,
     },
-
+    #[error("file was currupted: {0}")]
+    CorruptedFile(String),
     #[error("operation aborted due to encoding error")]
     EncodeError,
+    #[error("empty file path found")]
+    EmptyPath,
 }
 
 pub type Result<T> = std::result::Result<T, SnapEror>;

@@ -77,13 +77,20 @@ impl Config<Initialized> {
         &self.backup_path
     }
     pub(crate) fn set_backup_path_to(&mut self, path: impl AsRef<Path>) -> Result<()> {
-        let path = path.as_ref();
-
         let settings_path = get_settings_path()?;
+        self.set_backup_path_to_inner(path, settings_path)
+    }
 
+    fn set_backup_path_to_inner(
+        &mut self,
+        path: impl AsRef<Path>,
+        settings_path: impl AsRef<Path>,
+    ) -> Result<()> {
+        let path = path.as_ref();
         let mut file = OpenOptions::new()
             .create(true)
             .write(true)
+            .truncate(true)
             .open(settings_path)?;
 
         let mut settings = Config::<Initialized> {
@@ -149,7 +156,9 @@ mod tests {
         let mut config = Config::open_inner(settings_path.clone(), || Ok(&backup_path)).unwrap();
         let old_config = config.clone();
 
-        config.set_backup_path_to(fbackup_path).unwrap();
+        config
+            .set_backup_path_to_inner(fbackup_path, &settings_path)
+            .unwrap();
 
         //check if  config change really works
         assert_ne!(old_config, config);
