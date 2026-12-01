@@ -1,5 +1,3 @@
-use std::fs::{self, File, OpenOptions};
-use std::io::{BufWriter, Read, Seek, Write};
 use std::path::PathBuf;
 
 #[cfg(test)]
@@ -8,9 +6,6 @@ use bolero::TypeGenerator;
 use bolero::generator::*;
 use encode_macro::Encode;
 
-use crate::io::atomic_writer::AtommicWriter;
-use crate::io::hash_writer::HashWriter;
-use crate::io::readers::{BufferIterator, FromFile, IntoReader};
 use crate::small_helpers::decoding::Encode;
 use crate::small_helpers::error::{Result, SnapEror};
 use crate::small_helpers::time::Time;
@@ -25,7 +20,7 @@ struct ItemMetadata {
 }
 
 impl ItemMetadata {
-    pub fn new(path: impl Into<PathBuf>) -> Result<Self> {
+    pub(crate) fn new(path: impl Into<PathBuf>) -> Result<Self> {
         let time = Time::new()?;
         let path = path.into();
 
@@ -42,13 +37,7 @@ impl ItemMetadata {
 
 #[cfg(test)]
 mod tests {
-    use std::fs::{self, File, OpenOptions};
-    use std::io::{Cursor, Seek, Write};
     use std::path::Path;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    use encode_macro::Encode;
-    use tempfile::{tempdir, tempfile};
 
     use crate::items::metadata::ItemMetadata;
     use crate::small_helpers::decoding::Encode;

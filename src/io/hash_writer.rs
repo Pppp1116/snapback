@@ -8,7 +8,7 @@ use blake3::Hash;
 
 use crate::small_helpers::error::{Result, SnapEror};
 
-pub trait CryptHasher {
+pub(crate) trait CryptHasher {
     type Output;
 
     fn update(&mut self, data: impl AsRef<[u8]>);
@@ -32,7 +32,7 @@ impl CryptHasher for blake3::Hasher {
 
 ///[`HashWriter`] is a writer that hashes everyting it writes
 /// when finalize is called it returns the hash
-pub struct HashWriter<W: Write, H = blake3::Hasher> {
+pub(crate) struct HashWriter<W: Write, H = blake3::Hasher> {
     dst: BufWriter<W>,
     hash: H,
 }
@@ -49,25 +49,25 @@ impl<W: Write, H: CryptHasher> Write for HashWriter<W, H> {
 }
 
 impl<W: Write, H: CryptHasher> HashWriter<W, H> {
-    pub fn with_hasher(dst: W, hash: H) -> HashWriter<W, H> {
+    pub(crate) fn with_hasher(dst: W, hash: H) -> HashWriter<W, H> {
         Self {
             dst: BufWriter::new(dst),
             hash,
         }
     }
-    pub fn commit(&mut self, data: &impl AsRef<[u8]>) -> Result<()> {
+    pub(crate) fn commit(&mut self, data: &impl AsRef<[u8]>) -> Result<()> {
         self.write_all(&data.as_ref())?;
         Ok(())
     }
     //return the hash and flush the buffer
-    pub fn finalize(mut self) -> Result<H::Output> {
+    pub(crate) fn finalize(mut self) -> Result<H::Output> {
         self.dst.flush()?;
         let hash = self.hash.finalize();
         Ok(hash)
     }
 }
 impl<W: Write> HashWriter<W, blake3::Hasher> {
-    pub fn new(dst: W) -> Self {
+    pub(crate) fn new(dst: W) -> Self {
         Self {
             dst: BufWriter::new(dst),
             hash: blake3::Hasher::new(),
@@ -77,7 +77,8 @@ impl<W: Write> HashWriter<W, blake3::Hasher> {
 
 #[cfg(test)]
 mod test {
-    use std::{hash::Hash, io::{Cursor, Write}};
+    use std::hash::Hash;
+    use std::io::{Cursor, Write};
 
     use crate::io::hash_writer::HashWriter;
 

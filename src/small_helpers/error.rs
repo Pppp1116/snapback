@@ -1,14 +1,19 @@
 use std::array::TryFromSliceError;
 use std::backtrace::Backtrace;
-use std::num::TryFromIntError;
+use std::num::{ParseIntError, TryFromIntError};
+use std::path::PathBuf;
 use std::string::FromUtf8Error;
 use std::time::SystemTimeError;
 
 #[derive(thiserror::Error)]
-pub enum SnapEror {
+pub(crate) enum SnapEror {
+    #[error("invalid text len: {0}")]
+    InvalidTextLen(u64),
     #[error("TomlDeserializer: {0}")]
     TomlDeserializer(#[from] toml::de::Error),
 
+    #[error("there were no files named {0}")]
+    NoFilesNamed(String),
     #[error("TomlSerializer")]
     TomlSerializer(#[from] toml::ser::Error),
     #[error("custom {0}")]
@@ -21,11 +26,10 @@ pub enum SnapEror {
     IntError(#[from] TryFromIntError),
     #[error("utf8: {0}")]
     Utf(#[from] FromUtf8Error),
-    #[error("IO error: {source}\n \n{backtrace}")]
+    #[error(transparent)]
     Io {
         #[from]
         source: std::io::Error,
-        backtrace: Backtrace,
     },
     #[error("file was currupted: {0}")]
     CorruptedFile(String),
@@ -33,9 +37,15 @@ pub enum SnapEror {
     EncodeError,
     #[error("empty file path found")]
     EmptyPath,
+    #[error("invalid file name: {0}")]
+    InvalidFileName(String),
+    #[error("destination already exists: 0")]
+    DestinationAlreadyExists(PathBuf),
+    #[error(transparent)]
+    IntParseError(#[from] ParseIntError),
 }
 
-pub type Result<T> = std::result::Result<T, SnapEror>;
+pub(crate) type Result<T> = std::result::Result<T, SnapEror>;
 
 impl std::fmt::Debug for SnapEror {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

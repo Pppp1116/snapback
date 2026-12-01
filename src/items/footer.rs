@@ -1,5 +1,6 @@
+use std::fmt::Display;
 use std::fs::{self, File, OpenOptions};
-use std::io::{BufWriter, Read, Seek, Write};
+use std::io::{BufWriter, ErrorKind, Read, Seek, Write};
 use std::path::PathBuf;
 
 #[cfg(test)]
@@ -10,22 +11,34 @@ use encode_macro::Encode;
 
 use crate::io::atomic_writer::{AtommicWriter, Finalize};
 use crate::io::hash_writer::HashWriter;
-use crate::io::readers::{BufferIterator, FromFile, IntoReader};
+use crate::io::readers::{BufferIterator, IntoReader};
 use crate::small_helpers::decoding::Encode;
 use crate::small_helpers::error::{Result, SnapEror};
 use crate::small_helpers::time::Time;
+use crate::small_helpers::tmp::unique_path;
 
 //Metadata related to an File
 #[derive(Debug, Encode, PartialEq, Eq, Clone)]
 #[cfg_attr(test, derive(TypeGenerator))]
-struct ItemMetadata {
+pub(crate) struct ItemMetadata {
     #[cfg_attr(test, generator(produce::<String>().map_gen(PathBuf::from)))]
     path: PathBuf,
     time: Time,
 }
 
+impl Display for ItemMetadata {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Original File Path: {}\nBackup Date: {}",
+            self.path.display(),
+            self.time
+        )
+    }
+}
+
 impl ItemMetadata {
-    pub fn new(path: impl Into<PathBuf>) -> Result<Self> {
+    pub(crate) fn new(path: impl Into<PathBuf>) -> Result<Self> {
         let time = Time::new()?;
         let path = path.into();
 
@@ -45,26 +58,35 @@ type HashBytes = [u8; 32];
 
 #[derive(Encode, Debug, PartialEq, Eq)]
 #[cfg_attr(test, derive(TypeGenerator, Clone))]
-struct Unhashed(#[cfg_attr(test, generator(produce::<String>().map_gen(PathBuf::from)))] PathBuf);
+pub(crate) struct Unhashed(
+    //the path where compressed will be written
+    #[cfg_attr(test, generator(produce::<String>().map_gen(PathBuf::from)))] PathBuf,
+);
 
 #[derive(Encode, Debug, PartialEq, Eq)]
 #[cfg_attr(test, derive(TypeGenerator, Clone))]
-struct Hashed {
+pub(crate) struct Hashed {
     zip_hash: HashBytes,
     contents_hash: HashBytes,
 }
 
 #[derive(Encode, Debug, PartialEq, Eq, Clone)]
 #[cfg_attr(test, derive(TypeGenerator))]
-struct Footer<State = Unhashed> {
+pub(crate) struct Footer<State = Unhashed> {
     hash: State,
     metadata: ItemMetadata,
     times: u32,
 }
 
+impl<T> Footer<T> {
+    pub(crate) fn metadata(&self) -> &ItemMetadata {
+        &self.metadata
+    }
+}
 impl Footer<Unhashed> {
-    pub fn new(path: impl Into<PathBuf>, dst: PathBuf) -> Result<Self> {
+    pub(crate) fn new(path: impl Into<PathBuf>, dst: impl Into<PathBuf>) -> Result<Self> {
         let metadata = ItemMetadata::new(path)?;
+        let dst = unique_path(dst.into())?;
 
         Ok(Self {
             hash: Unhashed(dst),
@@ -129,16 +151,18 @@ impl Footer<Unhashed> {
         Ok(header)
     }
 
-    ///holds the contents on a tmp file
-    #[must_use = "dont forget to run writer.finalize"]
-    pub fn create(self) -> Result<()> {
-        let mut reader = FromFile(&self.metadata.path).into_reader()?;
+    ///saves the file in location
+    pub(crate) fn create(self) -> Result<()> {
+        let mut reader = File::open(&self.metadata.path)?;
         let dst = AtommicWriter::new(&self.hash.0)?;
         let _ = self.create_inner(&mut reader, dst)?;
 
         Ok(())
     }
-    pub fn get_offset<R: Read + Seek>(reader: &mut R) -> Result<u64> {
+}
+
+impl Footer<Hashed> {
+    fn get_offset<R: Read + Seek>(reader: &mut R) -> Result<u64> {
         const BEFORE_OFFSET: i64 = -(size_of::<u64>() as i64 + blake3::OUT_LEN as i64);
         //go before the offset
 
@@ -161,14 +185,19 @@ impl Footer<Unhashed> {
 
         Ok(offset)
     }
-    fn restore<R: Seek + Read, W: Write>(
-        reader: &mut R,
-        contents_dst: &mut W,
-    ) -> Result<Footer<Hashed>> {
+    pub(crate) fn read_footer<R: Seek + Read>(reader: &mut R) -> Result<(Footer<Hashed>, u64)> {
         let offset = Footer::get_offset(reader)?;
         let footer = Footer::<Hashed>::decode(reader)?;
-
         reader.rewind()?;
+        Ok((footer, offset))
+    }
+
+    fn restore_inner<R: Seek + Read, W: Write>(
+        &self,
+        offset: u64,
+        reader: &mut R,
+        contents_dst: &mut W,
+    ) -> Result<()> {
         let mut limited = reader.take(offset);
         let mut iter = BufferIterator::<_>::new(&mut limited)?;
 
@@ -186,31 +215,50 @@ impl Footer<Unhashed> {
 
         let comp_hash = comp_hash.finalize();
 
-        if *comp_hash.as_bytes() != footer.hash.zip_hash {
+        if *comp_hash.as_bytes() != self.hash.zip_hash {
             return Err(SnapEror::CorruptedFile(
                 "file zipped contents potentially currupted".into(),
             ));
         }
 
+        Ok(())
+    }
+    pub(crate) fn restore<R: Read + Seek>(reader: &mut R) -> Result<Footer<Hashed>> {
+        let (footer, offset) = Footer::read_footer(reader)?;
+
+        if let Some(parent) = footer.metadata.path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+
+        let mut file = match OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(&footer.metadata.path)
+        {
+            Ok(f) => f,
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+                return Err(SnapEror::DestinationAlreadyExists(footer.metadata.path));
+            }
+            Err(e) => return Err(e.into()),
+        };
+
+        footer.restore_inner(offset, reader, &mut file)?;
+
         Ok(footer)
     }
 }
-
 #[cfg(test)]
 mod tests {
     use std::fs::{self, File, OpenOptions};
     use std::io::{Cursor, Seek, Write};
-    use std::path::Path;
-    use std::time::{SystemTime, UNIX_EPOCH};
 
     use encode_macro::Encode;
     use tempfile::{tempdir, tempfile};
 
     use crate::io::atomic_writer::AtommicWriter;
-    use crate::io::readers::{FromFile, IntoReader};
+    use crate::io::readers::IntoReader;
     use crate::items::footer::{Footer, Hashed, Unhashed};
     use crate::small_helpers::decoding::Encode;
-    use crate::small_helpers::time::Time;
 
     #[test]
     fn create() {
@@ -229,9 +277,7 @@ mod tests {
 
         let footer = Footer::new(src, dst.clone()).unwrap();
 
-        let mut file = FromFile(footer.metadata.path.clone())
-            .into_reader()
-            .unwrap();
+        let mut file = File::open(footer.metadata.path.clone()).unwrap();
         let writer = AtommicWriter::new(&dst).unwrap();
         let footer = footer.create_inner(&mut file, writer).unwrap();
 
@@ -245,8 +291,6 @@ mod tests {
     }
     #[test]
     fn round_trip() {
-        //todo i mighlt mess up bcs i use self.metadata.path and some inner fn prop wants to read t
-        //t
         bolero::check!()
             .with_type::<(Footer<Unhashed>, Vec<u8>)>()
             .cloned()
@@ -257,10 +301,25 @@ mod tests {
                 let footer = footer.create_inner(&mut source, &mut archive).unwrap();
 
                 let mut restored = Vec::new();
-                let read_back = Footer::restore(&mut archive, &mut restored).unwrap();
 
-                assert_eq!(footer, read_back, "footer mismatched");
+                let (footer_read_back, offset) = Footer::read_footer(&mut archive).unwrap();
+
+                footer_read_back
+                    .restore_inner(offset, &mut archive, &mut restored)
+                    .unwrap();
+
+                assert_eq!(footer, footer_read_back, "footer mismatched");
                 assert_eq!(file_data, restored, "contents differ")
+            });
+    }
+    #[test]
+    fn decode_arbitrary_bytes() {
+        bolero::check!()
+            .with_type::<Vec<u8>>()
+            .cloned()
+            .for_each(|bytes| {
+                let mut reader = Cursor::new(bytes);
+                let _ = Footer::read_footer(&mut reader);
             });
     }
 }

@@ -1,13 +1,15 @@
-#![feature(specialization)]
-#![feature(str_as_str, error_generic_member_access)]
-#![feature(negative_impls, auto_traits, with_negative_coherence)]
 #![allow(incomplete_features)]
 #![feature(random)]
+
+use std::fs;
+use std::path::PathBuf;
 
 use clap::Parser;
 use small_helpers::error::Result;
 
+use crate::items::backupper::Backup;
 use crate::small_helpers::config::Config;
+use crate::small_helpers::tmp::is_valid_file_name;
 
 mod io;
 mod items;
@@ -16,13 +18,34 @@ mod small_helpers;
 #[derive(Debug, Parser)]
 #[command(version, about = "A local backup engine for linux")]
 enum Commands {
-    New,
-    SetBackup,
+    New { to_backup: Option<PathBuf> },
+    Restore { name: String },
+    Inspect { name: String },
 }
 
 fn main() -> Result<()> {
     let commands = Commands::parse();
     let config = Config::open()?;
+    let backup = Backup::new(config)?;
 
+    match commands {
+        Commands::New { to_backup } => {
+            let to_backup = to_backup.unwrap_or(std::env::current_dir()?);
+            let to_backup = fs::canonicalize(to_backup)?;
+
+            if to_backup.is_file() {
+                backup.backup_file(&to_backup)?;
+            }
+        }
+        Commands::Restore { name } => {
+            is_valid_file_name(&name)?;
+            backup.restore_file(name)?;
+        }
+        Commands::Inspect { name } => {
+            is_valid_file_name(&name)?;
+            backup.inspect(name)?
+        }
+        _ => todo!(),
+    }
     Ok(())
 }

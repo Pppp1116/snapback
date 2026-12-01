@@ -1,11 +1,10 @@
-use crate::small_helpers::error::Result;
 use std::convert::AsRef;
-use std::ffi::OsStr;
-use std::ffi::OsString;
-use std::io::Read;
-use std::io::Write;
+use std::ffi::{OsStr, OsString};
+use std::io::{Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
+
+use crate::small_helpers::error::{Result, SnapEror};
 
 pub(crate) trait Encode {
     const ENCODE_SIZE: Option<usize>;
@@ -23,10 +22,15 @@ fn encode_text<T: AsRef<OsStr> + Sized, W: Write>(text: T, writer: &mut W) -> Re
 
     Ok(())
 }
+const MAX_TEST_SIZE: u64 = 1024 * 1024;
 fn decode_text<R: Read>(reader: &mut R) -> Result<Box<[u8]>> {
     let mut b = [0u8; size_of::<u64>()];
     reader.read_exact(&mut b)?;
     let len = u64::from_le_bytes(b);
+
+    if len > MAX_TEST_SIZE {
+        return Err(SnapEror::InvalidTextLen(len));
+    }
 
     let mut contents = vec![0u8; len as usize];
     reader.read_exact(&mut contents)?;

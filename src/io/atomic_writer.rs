@@ -10,14 +10,14 @@ use crate::small_helpers::error::{Result, SnapEror};
 use crate::small_helpers::tmp::tmp_path;
 
 #[must_use = "its important to get errors so the writes are safe"]
-pub struct AtommicWriter {
+pub(crate) struct AtommicWriter {
     dst: PathBuf,
     tmp_path: PathBuf,
     tmp: BufWriter<File>,
 }
 
 impl AtommicWriter {
-    pub fn new(dst: impl Into<PathBuf>) -> Result<Self> {
+    pub(crate) fn new(dst: impl Into<PathBuf>) -> Result<Self> {
         let dst = dst.into();
         let path = tmp_path(&dst);
         let tmp_file = OpenOptions::new()
@@ -31,13 +31,13 @@ impl AtommicWriter {
             tmp: BufWriter::new(tmp_file),
         })
     }
-    pub fn commit(&mut self, data: &[u8]) -> Result<u64> {
+    pub(crate) fn commit(&mut self, data: &[u8]) -> Result<u64> {
         self.tmp.write_all(data)?;
         let pos = self.tmp.stream_position()?;
         Ok(pos)
     }
 
-    pub fn current_offset(&mut self) -> Result<u64> {
+    pub(crate) fn current_offset(&mut self) -> Result<u64> {
         self.tmp.stream_position().map_err(Into::into)
     }
 }
@@ -69,7 +69,7 @@ impl Seek for AtommicWriter {
     }
 }
 
-pub trait Finalize {
+pub(crate) trait Finalize {
     fn finalize(self) -> Result<()>;
 }
 
