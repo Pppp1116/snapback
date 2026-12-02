@@ -19,11 +19,8 @@ pub(crate) struct AtommicWriter {
 impl AtommicWriter {
     pub(crate) fn new(dst: impl Into<PathBuf>) -> Result<Self> {
         let dst = dst.into();
-        let path = tmp_path(&dst);
-        let tmp_file = OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .open(&path)?;
+        let path = tmp_path(&dst)?;
+        let tmp_file = OpenOptions::new().write(true).open(&path)?;
 
         Ok(Self {
             dst,
@@ -86,9 +83,6 @@ mod tests {
     use std::fs::{File, OpenOptions};
     use std::io::{Read, Write};
 
-    use bolero::check;
-    use zstd::zstd_safe::WriteBuf;
-
     use crate::io::atomic_writer::{AtommicWriter, Finalize};
 
     #[test]
@@ -96,7 +90,7 @@ mod tests {
         let data = String::from(
             "I had a son… he passed away. I had a girl who loved me… I threw that away. My momma died when I was a kid, and my daddy… well, I watched him die. And it weren’t soon enough.",
         );
-        let mut dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().unwrap();
         let dst = dir.path().join("dst");
 
         let mut writer = AtommicWriter::new(dst.clone()).unwrap();
@@ -116,7 +110,7 @@ mod tests {
         let data = String::from(
             "My husband died a long time ago. Life is full of pain. But there is also love, and beauty.",
         );
-        let mut dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().unwrap();
         let dst = dir.path().join("dst");
         {
             let mut file = OpenOptions::new()

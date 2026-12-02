@@ -57,7 +57,7 @@ impl Config<Unitialized> {
         let mut data = Vec::new();
         file.read_to_end(&mut data)?;
 
-        let mut settings = toml::from_slice::<Config<Unitialized>>(&data)?;
+        let settings = toml::from_slice::<Config<Unitialized>>(&data)?;
 
         let path = match settings.backup_path {
             Some(path) => path,
@@ -73,8 +73,9 @@ impl Config<Unitialized> {
 }
 
 impl Config<Initialized> {
-    pub(crate) fn path(&self) -> &Path {
-        &self.backup_path
+    pub(crate) fn backup_path(&self) -> Result<&Path> {
+        fs::create_dir_all(&self.backup_path)?;
+        Ok(&self.backup_path)
     }
     pub(crate) fn set_backup_path_to(&mut self, path: impl AsRef<Path>) -> Result<()> {
         let settings_path = get_settings_path()?;
@@ -144,7 +145,10 @@ fn get_settings_path() -> Result<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    use tempfile::tempdir;
+
     use crate::Config;
+    use crate::items::backupper::Backup;
 
     #[test]
     fn config_test() {

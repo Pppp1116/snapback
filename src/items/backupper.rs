@@ -1,4 +1,4 @@
-use std::fs::{self, File};
+use std::fs::{self, File, FileType};
 use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -6,19 +6,21 @@ use std::path::{Path, PathBuf};
 use crate::items::footer::Footer;
 use crate::small_helpers::config::{Config, Initialized};
 use crate::small_helpers::error::{Result, SnapEror};
-use crate::small_helpers::tmp::is_valid_file_name;
+use crate::small_helpers::tmp::validate_file_name;
 
-pub(crate) struct Backup {
-    config: Config<Initialized>,
+pub(crate) struct Backup<'a> {
+    path: &'a Path,
 }
 
-impl Backup {
-    pub(crate) fn new(config: Config<Initialized>) -> Result<Self> {
-        Ok(Backup { config })
+impl<'a> Backup<'a> {
+    pub(crate) fn new(config: &'a Config<Initialized>) -> Result<Self> {
+        Ok(Backup {
+            path: config.backup_path()?,
+        })
     }
 
     pub(crate) fn backup_file(&self, path: &Path) -> Result<()> {
-        let footer = Footer::new(path, self.config.path())?;
+        let footer = Footer::new(path, self.path)?;
         footer.create()?;
 
         println!(
@@ -32,7 +34,7 @@ impl Backup {
     }
     pub(crate) fn restore_file(&self, name: impl AsRef<str>) -> Result<()> {
         let name = name.as_ref();
-        is_valid_file_name(&name)?;
+        validate_file_name(&name)?;
 
         let path = self.find(&name)?;
         let mut file = File::open(path)?;
@@ -52,12 +54,34 @@ impl Backup {
         Ok(())
     }
 
+    //TODO: this is a tmp fix it doesnt handle recursion betwen dirs + is duplicate
+    pub(crate) fn list(&self) -> Result<()> {
+        for file in fs::read_dir(&self.path)? {
+            let file = file?;
+
+            let ftype = match file.file_type() {
+                Ok(i) => i,
+                Err(_) => {
+                    let name = file.file_name();
+                    eprint!("couldnt get file type of {}", name.display());
+                    continue;
+                }
+            };
+
+            if !ftype.is_file() {
+                continue;
+            }
+
+            let name = file.file_name();
+            println!("{}", name.display());
+        }
+        Ok(())
+    }
     fn find(&self, name: impl AsRef<str>) -> Result<PathBuf> {
         let name = name.as_ref();
-        let target_name = name;
 
         let mut found_list = Vec::new();
-        for file in fs::read_dir(&self.config.path())? {
+        for file in fs::read_dir(self.path)? {
             let file = file?;
 
             let fname = file.file_name();

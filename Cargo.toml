@@ -30,3 +30,9 @@ codegen-units = 1
 debug = 2
 opt-level = 0
 strip = "none"
+
+[profile.dev]
+debug = 2
+opt-level = 0
+strip = "none"
+split-debuginfo = "off"
