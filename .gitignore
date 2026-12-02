@@ -2,3 +2,7 @@ target/
 
 .*.tmp
 **/__fuzz__/
+.gdb_history
+.vscode/
+.idea/
+.snapshot/tmp/
