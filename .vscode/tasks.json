@@ -1,0 +1,21 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "build snapback",
+            "type": "process",
+            "command": "${userHome}/.cargo/bin/cargo",
+            "args": [
+                "build",
+                "--bin",
+                "snapback"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": [
+                "$rustc"
+            ]
+        }
+    ]
+}
