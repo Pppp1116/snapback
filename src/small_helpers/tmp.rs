@@ -31,6 +31,7 @@ pub(crate) fn validate_file_name(name: &str) -> Result<()> {
         && name != ".."
         && !name.contains('/')
         && !name.contains('\0')
+        && name.len() <= 255
     {
         return Ok(());
     }

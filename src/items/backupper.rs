@@ -121,3 +121,35 @@ impl<'a> Backup<'a> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use tempfile::tempdir;
+
+    use super::*;
+
+    #[test]
+    fn test_find() {
+        let tmpdir = tempdir().unwrap();
+        let backup = Backup {
+            path: tmpdir.path(),
+        };
+
+        bolero::check!()
+            .with_type::<String>()
+            .cloned()
+            .for_each(|name| {
+                match validate_file_name(&name) {
+                    Ok(_) => (),
+                    Err(_) => return,
+                };
+                let file_path = tmpdir.path().join(&name);
+                File::create(&file_path).unwrap();
+
+                let path = backup.find(name).unwrap();
+
+                assert_eq!(path, file_path);
+                fs::remove_file(path).unwrap();
+            })
+    }
+}
