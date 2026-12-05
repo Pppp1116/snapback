@@ -42,31 +42,43 @@ impl<'a> Backup<'a> {
         let dst_path = dst_path.as_ref();
         let dir = fs::read_dir(path)?;
 
+        //use a closure so if parcial backups occur cleanup the directory
         //TODO test recursion, revise everything and handle errors and parcial backups
-        for file in dir {
-            let file = file?;
-            let file_metadata = file.metadata()?;
-            let file_type = file_metadata.file_type();
-            let file_path = file.path();
-            let file_name = file.file_name();
+        let result = || -> Result<()> {
+            for file in dir {
+                let file = file?;
+                let file_metadata = file.metadata()?;
+                let file_type = file_metadata.file_type();
+                let file_path = file.path();
+                let file_name = file.file_name();
 
-            if file_type.is_dir() {
-                self.backup_folder_to(&file_path, &dst_path.join(&file_name))?;
-            } else if file_type.is_file() {
-                self.backup_file_to(&file_path, &dst_path.join(&file_name))?;
-            } else if file_type.is_symlink() {
-                let target = std::fs::read_link(file_path)?;
-                std::os::unix::fs::symlink(target, dst_path.join(file_name))?;
-            } else {
-                eprintln!(
-                    "skiping backup for file type {:?} named {} because its type its not recognized",
-                    file_type,
-                    file_name.display()
-                )
+                if file_type.is_dir() {
+                    self.backup_folder_to(&file_path, &dst_path.join(&file_name))?;
+                } else if file_type.is_file() {
+                    self.backup_file_to(&file_path, &dst_path.join(&file_name))?;
+                } else if file_type.is_symlink() {
+                    let target = std::fs::read_link(file_path)?;
+                    std::os::unix::fs::symlink(target, dst_path.join(file_name))?;
+                } else {
+                    eprintln!(
+                        "skiping backup for file type {:?} named {} because its type its not recognized",
+                        file_type,
+                        file_name.display()
+                    )
+                }
+            }
+            Ok(())
+        };
+
+        match result() {
+            Ok(_) => Ok(()),
+            Err(e) => {
+                fs::remove_dir_all(dst_path)?;
+                Err(e)
             }
         }
-        Ok(())
     }
+
     pub(crate) fn backup_folder(&self, path: impl AsRef<Path>) -> Result<()> {
         let path = path.as_ref();
 
