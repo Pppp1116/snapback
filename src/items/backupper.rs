@@ -1,5 +1,5 @@
 use std::fs::{self, File, FileType};
-use std::io;
+use std::io::{self, BufRead, BufReader, Read, stdin};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
@@ -20,7 +20,14 @@ impl<'a> Backup<'a> {
     }
 
     pub(crate) fn backup_file(&self, path: &Path) -> Result<()> {
-        let footer = Footer::new(path, self.path)?;
+        self.backup_file_to(path, self.path)
+    }
+
+    fn backup_file_to(&self, path: impl AsRef<Path>, dst: impl AsRef<Path>) -> Result<()> {
+        let path = path.as_ref();
+        let dst = dst.as_ref();
+
+        let footer = Footer::new(path, dst)?;
         footer.create()?;
 
         println!(
@@ -29,14 +36,53 @@ impl<'a> Backup<'a> {
                 .ok_or(SnapEror::Custom("no name".into()))?
                 .display()
         );
-
         Ok(())
+    }
+    fn backup_folder_to(&self, path: impl AsRef<Path>, dst_path: impl AsRef<Path>) -> Result<()> {
+        let dst_path = dst_path.as_ref();
+        let dir = fs::read_dir(path)?;
+
+        //TODO test recursion, revise everything and handle errors and parcial backups
+        for file in dir {
+            let file = file?;
+            let file_metadata = file.metadata()?;
+            let file_type = file_metadata.file_type();
+            let file_path = file.path();
+            let file_name = file.file_name();
+
+            if file_type.is_dir() {
+                self.backup_folder_to(&file_path, &dst_path.join(&file_name))?;
+            } else if file_type.is_file() {
+                self.backup_file_to(&file_path, &dst_path.join(&file_name))?;
+            } else if file_type.is_symlink() {
+                let target = std::fs::read_link(file_path)?;
+                std::os::unix::fs::symlink(target, dst_path.join(file_name))?;
+            } else {
+                eprintln!(
+                    "skiping backup for file type {:?} named {} because its type its not recognized",
+                    file_type,
+                    file_name.display()
+                )
+            }
+        }
+        Ok(())
+    }
+    pub(crate) fn backup_folder(&self, path: impl AsRef<Path>) -> Result<()> {
+        let path = path.as_ref();
+
+        let folder_name = path
+            .file_name()
+            .ok_or(SnapEror::Custom("invalid name".to_string()))?;
+        let folder_dst = self.path.join(folder_name);
+        fs::create_dir_all(&folder_dst)?;
+
+        self.backup_folder_to(path, &folder_dst)
     }
     pub(crate) fn restore_file(&self, name: impl AsRef<str>) -> Result<()> {
         let name = name.as_ref();
         validate_file_name(&name)?;
 
-        let path = self.find(&name)?;
+        let path = self.find(&name, stdin())?;
         let mut file = File::open(path)?;
 
         Footer::restore(&mut file)?;
@@ -45,7 +91,7 @@ impl<'a> Backup<'a> {
     }
 
     pub(crate) fn inspect(&self, name: impl AsRef<str>) -> Result<()> {
-        let path = self.find(name)?;
+        let path = self.find(name, stdin())?;
         let mut file = File::open(path)?;
 
         let (footer, _) = Footer::read_footer(&mut file)?;
@@ -77,7 +123,8 @@ impl<'a> Backup<'a> {
         }
         Ok(())
     }
-    fn find(&self, name: impl AsRef<str>) -> Result<PathBuf> {
+    fn find(&self, name: impl AsRef<str>, input: impl Read) -> Result<PathBuf> {
+        let mut input = BufReader::new(input);
         let name = name.as_ref();
 
         let mut found_list = Vec::new();
@@ -106,15 +153,18 @@ impl<'a> Backup<'a> {
                     println!("{}", footer.metadata());
                 }
 
-                let mut input = String::new();
-                io::stdin().read_line(&mut input)?;
-                let Ok(selection) = input.trim().parse::<usize>() else {
+                let mut line = String::new();
+                let read = input.read_line(&mut line)?;
+                if read == 0 {
+                    return Err(SnapEror::Custom("EOF".to_string()));
+                }
+                let Ok(selection) = line.trim().parse::<usize>() else {
                     println!("please insert valid number");
                     continue;
                 };
 
                 if selection < found_list.len() {
-                    break found_list.swap_remove(0);
+                    break found_list.swap_remove(selection);
                 }
             };
             return Ok(choosen);
@@ -124,6 +174,8 @@ impl<'a> Backup<'a> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::stdin;
+
     use tempfile::tempdir;
 
     use super::*;
@@ -146,7 +198,7 @@ mod tests {
                 let file_path = tmpdir.path().join(&name);
                 File::create(&file_path).unwrap();
 
-                let path = backup.find(name).unwrap();
+                let path = backup.find(name, io::stdin()).unwrap();
 
                 assert_eq!(path, file_path);
                 fs::remove_file(path).unwrap();

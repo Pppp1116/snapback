@@ -7,6 +7,8 @@ use std::time::SystemTimeError;
 
 #[derive(thiserror::Error)]
 pub(crate) enum SnapEror {
+    #[error("Expected a folder")]
+    ExpectedFolder,
     #[error("invalid text len: {0}")]
     InvalidTextLen(u64),
     #[error("TomlDeserializer: {0}")]

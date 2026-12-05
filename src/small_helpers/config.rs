@@ -137,6 +137,14 @@ fn ask_backup_path() -> Result<PathBuf> {
         return Ok(path);
     }
 }
+#[cfg(test)]
+impl Config<Initialized> {
+    pub(crate) fn new_testing(path: impl Into<PathBuf>) -> Self {
+        Config::<Initialized> {
+            backup_path: path.into(),
+        }
+    }
+}
 
 fn get_settings_path() -> Result<PathBuf> {
     let home = std::env::home_dir().ok_or(SnapEror::Custom("no home detected".to_string()))?;

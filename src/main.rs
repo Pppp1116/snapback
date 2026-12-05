@@ -2,20 +2,22 @@
 #![feature(random)]
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+#[cfg(test)]
+use bolero::ValueGenerator;
 use clap::Parser;
 use small_helpers::error::Result;
 
 use crate::items::backupper::Backup;
-use crate::small_helpers::config::Config;
+use crate::small_helpers::config::{Config, Initialized};
 use crate::small_helpers::tmp::validate_file_name;
 
 mod io;
 mod items;
 mod small_helpers;
 
-#[derive(Debug, Parser)]
+#[derive(Debug, Parser, Clone)]
 #[command(version, about = "A local backup engine for linux")]
 enum Commands {
     #[command(alias = "backup")]
@@ -35,10 +37,14 @@ fn main() -> Result<()> {
     let commands = Commands::parse();
     let config = Config::open()?;
     let backup = Backup::new(&config)?;
+    run(&commands, &config, &backup)
+}
 
+#[inline]
+fn run(commands: &Commands, config: &Config<Initialized>, backup: &Backup) -> Result<()> {
     match commands {
         Commands::New { to_backup } => {
-            let to_backup = to_backup.unwrap_or(std::env::current_dir()?);
+            let to_backup = to_backup.as_deref().unwrap_or(Path::new("."));
             let to_backup = fs::canonicalize(to_backup)?;
 
             if !to_backup.is_file() {

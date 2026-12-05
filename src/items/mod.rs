@@ -1,3 +1,3 @@
 pub(crate) mod backupper;
-mod footer;
+pub(crate) mod footer;
 mod metadata;
