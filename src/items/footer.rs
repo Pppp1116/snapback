@@ -17,6 +17,35 @@ use crate::small_helpers::error::{Result, SnapEror};
 use crate::small_helpers::time::Time;
 use crate::small_helpers::tmp::unique_path;
 
+#[cfg(test)]
+#[macro_export]
+macro_rules! inject_io {
+    ($expr:expr) => {
+        faine::inject_override_io_error!($expr)
+    };
+}
+#[macro_export]
+#[cfg(not(test))]
+macro_rules! inject_io {
+    ($expr:expr) => {
+        $expr
+    };
+}
+
+#[macro_export]
+#[cfg(test)]
+macro_rules! inject {
+    ($expr:expr, $value:expr) => {
+        faine::inject_override!($expr, $value)
+    };
+}
+#[macro_export]
+#[cfg(not(test))]
+macro_rules! inject {
+    ($expr:expr, $value:expr) => {
+        $expr
+    };
+}
 //Metadata related to an File
 #[derive(Debug, Encode, PartialEq, Eq, Clone)]
 #[cfg_attr(test, derive(TypeGenerator))]
@@ -112,7 +141,7 @@ impl Footer<Unhashed> {
         //append to a file using th atomic writer
         while let Some(item) = iter.next()? {
             contents_hasher.update(item);
-            encoder.write_all(item)?;
+            inject_io!(encoder.write_all(item))?;
         }
 
         encoder.finish()?;
@@ -188,7 +217,7 @@ impl Footer<Hashed> {
     pub(crate) fn read_footer<R: Seek + Read>(reader: &mut R) -> Result<(Footer<Hashed>, u64)> {
         let offset = Footer::get_offset(reader)?;
         let footer = Footer::<Hashed>::decode(reader)?;
-        reader.rewind()?;
+        inject_io!(reader.rewind())?;
         Ok((footer, offset))
     }
 
@@ -203,15 +232,15 @@ impl Footer<Hashed> {
 
         let mut comp_hash = blake3::Hasher::new();
 
-        let mut dst_buf_writter = BufWriter::new(contents_dst);
+        let dst_buf_writter = BufWriter::new(contents_dst);
         let mut decoder = zstd::stream::write::Decoder::new(dst_buf_writter)?;
 
         while let Some(data) = iter.next()? {
             comp_hash.update(data);
-            decoder.write_all(data)?;
+            inject_io!(decoder.write_all(data))?;
         }
 
-        decoder.flush()?;
+        inject_io!(decoder.flush())?;
 
         let comp_hash = comp_hash.finalize();
 

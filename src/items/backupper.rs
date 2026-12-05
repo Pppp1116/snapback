@@ -24,19 +24,30 @@ impl<'a> Backup<'a> {
     }
 
     fn backup_file_to(&self, path: impl AsRef<Path>, dst: impl AsRef<Path>) -> Result<()> {
-        let path = path.as_ref();
-        let dst = dst.as_ref();
+        let resullt = || -> Result<()> {
+            let path = path.as_ref();
+            let dst = dst.as_ref();
 
-        let footer = Footer::new(path, dst)?;
-        footer.create()?;
+            let footer = Footer::new(path, dst)?;
+            footer.create()?;
 
-        println!(
-            "{} was saved",
-            path.file_name()
-                .ok_or(SnapEror::Custom("no name".into()))?
-                .display()
-        );
-        Ok(())
+            println!(
+                "{} was saved",
+                path.file_name()
+                    .ok_or(SnapEror::Custom("no name".into()))?
+                    .display()
+            );
+            Ok(())
+        };
+
+        match resullt() {
+            Ok(_) => Ok(()),
+            Err(e) => {
+                eprintln!("failiure in critical path, aborting");
+                self.cleanup(dst)?;
+                Err(e)
+            }
+        }
     }
     fn backup_folder_to(&self, path: impl AsRef<Path>, dst_path: impl AsRef<Path>) -> Result<()> {
         let dst_path = dst_path.as_ref();
@@ -73,10 +84,20 @@ impl<'a> Backup<'a> {
         match result() {
             Ok(_) => Ok(()),
             Err(e) => {
-                fs::remove_dir_all(dst_path)?;
+                eprintln!("critical error encountered, aborting");
+                self.cleanup(dst_path)?;
                 Err(e)
             }
         }
+    }
+
+    #[inline]
+    fn cleanup(&self, path: impl AsRef<Path>) -> Result<()> {
+        let path = path.as_ref();
+        if path.starts_with(self.path) {
+            fs::remove_dir_all(path)?;
+        }
+        Ok(())
     }
 
     pub(crate) fn backup_folder(&self, path: impl AsRef<Path>) -> Result<()> {
@@ -215,5 +236,103 @@ mod tests {
                 assert_eq!(path, file_path);
                 fs::remove_file(path).unwrap();
             })
+    }
+    #[test]
+    fn backup_failure_cleanup() {
+        let report = faine::Runner::default()
+            .run(|_| {
+                let dir = tempfile::tempdir().unwrap();
+
+                let src = dir.path().join("source.txt");
+                let dst = dir.path().join("backup.snap");
+
+                fs::write(&src, b"example data").unwrap();
+
+                let config = &Config::new_testing(&dst);
+                let backup = Backup::new(config).unwrap();
+                let result = backup.backup_file(&dst);
+
+                match result {
+                    Ok(_) => {
+                        assert!(dst.exists());
+                    }
+                    Err(_) => {
+                        assert!(!dst.exists());
+                    }
+                }
+
+                assert_eq!(fs::read(&src).unwrap(), b"example data");
+            })
+            .unwrap();
+
+        println!("{:#?}", report.traces);
+    }
+    #[test]
+    fn backup_dir() {
+        bolero::check!()
+            .with_type::<Vec<u8>>()
+            .cloned()
+            .for_each(|(contents_1)| {
+                let dir = tempfile::tempdir().unwrap();
+
+                let src = dir.path().join("source");
+                fs::create_dir_all(&src).unwrap();
+                let dst = dir.path().join("backup.snap");
+
+                let config = &Config::new_testing(&dst);
+                let backup = Backup::new(config).unwrap();
+                let list = vec!["banan", "nfdk"];
+
+                for file_name in &list {
+                    let path = src.clone().join(file_name);
+                    fs::write(path, &contents_1).unwrap();
+                }
+                backup.backup_folder_to(&src, &dst).unwrap();
+
+                for name in &list {
+                    assert!(dst.join(name).exists())
+                }
+            });
+    }
+    #[test]
+    fn backup_dir_failure_cleanup() {
+        let report = faine::Runner::default()
+            .run(|_| {
+                let dir = tempfile::tempdir().unwrap();
+
+                let src = dir.path().join("source");
+                let dst = dir.path().join("backup.snap");
+
+                fs::create_dir_all(&src).unwrap();
+
+                let config = Config::new_testing(&dst);
+                let backup = Backup::new(&config).unwrap();
+
+                let list = ["banan", "nfdk"];
+                let contents = b"example data";
+
+                for name in list {
+                    fs::write(src.join(name), contents).unwrap();
+                }
+
+                match backup.backup_folder_to(&src, &dst) {
+                    Ok(_) => {
+                        for name in list {
+                            assert!(dst.join(name).exists());
+                        }
+                    }
+                    Err(_) => {
+                        assert!(!dst.exists());
+                    }
+                }
+
+                //check that the original files are good
+                for name in list {
+                    assert_eq!(fs::read(src.join(name)).unwrap(), contents);
+                }
+            })
+            .unwrap();
+
+        println!("{:#?}", report.traces);
     }
 }

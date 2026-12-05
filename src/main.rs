@@ -46,12 +46,15 @@ fn run(commands: &Commands, config: &Config<Initialized>, backup: &Backup) -> Re
         Commands::New { to_backup } => {
             let to_backup = to_backup.as_deref().unwrap_or(Path::new("."));
             let to_backup = fs::canonicalize(to_backup)?;
+            let file_type = to_backup.metadata()?.file_type();
 
-            if !to_backup.is_file() {
-                eprintln!("{} is not a file", to_backup.display());
+            if file_type.is_dir() {
+                backup.backup_folder(&to_backup)?;
             }
+
             backup.backup_file(&to_backup)?;
         }
+
         Commands::Restore { name } => {
             validate_file_name(&name)?;
             backup.restore_file(name)?;
