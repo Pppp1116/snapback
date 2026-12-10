@@ -1,7 +1,7 @@
 use std::array::TryFromSliceError;
 use std::backtrace::Backtrace;
 use std::num::{ParseIntError, TryFromIntError};
-use std::path::PathBuf;
+use std::path::{PathBuf, StripPrefixError};
 use std::string::FromUtf8Error;
 use std::time::SystemTimeError;
 
@@ -14,6 +14,8 @@ pub(crate) enum SnapEror {
     #[error("TomlDeserializer: {0}")]
     TomlDeserializer(#[from] toml::de::Error),
 
+    #[error(transparent)]
+    StripPrefix(#[from]StripPrefixError),
     #[error("there were no files named {0}")]
     NoFilesNamed(String),
     #[error("TomlSerializer")]

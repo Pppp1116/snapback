@@ -83,7 +83,7 @@ impl ItemMetadata {
 }
 
 //A [Hash] in bytes
-type HashBytes = [u8; 32];
+pub(crate) type HashBytes = [u8; 32];
 
 #[derive(Encode, Debug, PartialEq, Eq)]
 #[cfg_attr(test, derive(TypeGenerator, Clone))]
@@ -126,7 +126,7 @@ impl Footer<Unhashed> {
 
     ///inner private method used for tests
     fn create_inner<R: Read + Seek, W: Write + Seek + Finalize>(
-        self,
+        &self,
         reader: &mut R,
         mut dst: W,
     ) -> Result<Footer<Hashed>> {
@@ -157,7 +157,7 @@ impl Footer<Unhashed> {
 
         let header = Footer::<Hashed> {
             hash: hashes,
-            metadata: self.metadata,
+            metadata: self.metadata.clone(),
             times: self.times,
         };
 
@@ -181,12 +181,10 @@ impl Footer<Unhashed> {
     }
 
     ///saves the file in location
-    pub(crate) fn create(self) -> Result<()> {
+    pub(crate) fn create(&self) -> Result<Footer<Hashed>> {
         let mut reader = File::open(&self.metadata.path)?;
         let dst = AtommicWriter::new(&self.hash.0)?;
-        let _ = self.create_inner(&mut reader, dst)?;
-
-        Ok(())
+        self.create_inner(&mut reader, dst)
     }
 }
 
@@ -274,6 +272,14 @@ impl Footer<Hashed> {
         footer.restore_inner(offset, reader, &mut file)?;
 
         Ok(footer)
+    }
+
+    pub(crate) fn hash(&self) -> blake3::Hash {
+        blake3::Hash::from_bytes(self.hash.contents_hash)
+    }
+    fn get_hash<R: Read + Seek>(r: &mut R) -> Result<HashBytes> {
+        let (footer, _) = Footer::read_footer(r)?;
+        Ok(footer.hash.contents_hash)
     }
 }
 #[cfg(test)]
