@@ -52,12 +52,6 @@ impl Finalize for AtommicWriter {
     }
 }
 
-impl Drop for AtommicWriter {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.tmp_path);
-    }
-}
-
 impl Write for AtommicWriter {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         self.tmp.write(buf)

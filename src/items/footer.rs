@@ -99,7 +99,7 @@ pub(crate) struct Hashed {
     contents_hash: HashBytes,
 }
 
-#[derive(Encode, Debug, PartialEq, Eq, Clone)]
+#[derive(Encode, Debug, PartialEq, Eq, Clone,)]
 #[cfg_attr(test, derive(TypeGenerator))]
 pub(crate) struct Footer<State = Unhashed> {
     hash: State,
@@ -159,7 +159,7 @@ impl Footer<Unhashed> {
             hash: hashes,
             metadata: self.metadata.clone(),
             times: self.times,
-        };
+        }  ;
 
         //save the offset
         let offset_before_header = dst.stream_position()?;
@@ -274,10 +274,10 @@ impl Footer<Hashed> {
         Ok(footer)
     }
 
-    pub(crate) fn hash(&self) -> blake3::Hash {
+    pub(crate) fn hash(&self)->blake3::Hash{
         blake3::Hash::from_bytes(self.hash.contents_hash)
     }
-    fn get_hash<R: Read + Seek>(r: &mut R) -> Result<HashBytes> {
+     fn get_hash<R: Read + Seek>(r: &mut R) -> Result<HashBytes> {
         let (footer, _) = Footer::read_footer(r)?;
         Ok(footer.hash.contents_hash)
     }
