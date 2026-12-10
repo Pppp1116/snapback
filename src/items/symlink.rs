@@ -1,15 +1,11 @@
-use std::fs::{self, File, OpenOptions};
-use std::io::Write;
-use std::path::{self, Path, PathBuf};
+use std::fs::{self, File};
+use std::path::{Path, PathBuf};
 
 use encode_macro::Encode;
 
-use crate::io::atomic_writer::AtommicWriter;
-use crate::io::hash_writer::{self, HashWriter};
+use crate::io::atomic_writer::{AtommicWriter, Finalize};
 use crate::small_helpers::decoding::Encode;
 use crate::small_helpers::error::Result;
-
-
 
 #[derive(Encode)]
 pub(crate) struct Symlink {
@@ -26,29 +22,20 @@ impl Symlink {
     }
     pub(crate) fn save(&self, path: impl AsRef<Path>) -> Result<()> {
         let mut writer = AtommicWriter::new(path.as_ref())?;
-        self.encode(&mut writer)
+        self.encode(&mut writer)?;
+        writer.finalize()
     }
-    
+
     fn read(path: impl AsRef<Path>) -> Result<Self> {
         let mut file = File::open(path.as_ref())?;
         Symlink::decode(&mut file)
     }
     fn restore(path: impl AsRef<Path>) -> Result<()> {
         let symlink = Symlink::read(path)?;
-        let mut dst = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&symlink.path)?;
-        symlink.encode(&mut dst)
+        std::os::unix::fs::symlink(&symlink.link, &symlink.path)?;
+        Ok(())
     }
-    pub(crate) fn link(&self)->&Path{
+    pub(crate) fn link(&self) -> &Path {
         &self.link
     }
-}
-
-#[cfg(test)]
-mod tests{
-    use super::*;
-
-
 }

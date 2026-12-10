@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::convert::AsRef;
 use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
@@ -110,5 +111,41 @@ impl<const T: usize> Encode for [u8; T] {
         reader.read_exact(&mut buf)?;
 
         Ok(buf)
+    }
+}
+
+impl<K: Encode + Ord, V: Encode> Encode for BTreeMap<K, V> {
+    const ENCODE_SIZE: Option<usize> = None;
+
+    fn encode<W: Write>(&self, writer: &mut W) -> Result<()> {
+        u64::try_from(self.len())?.encode(writer)?;
+        for (key, value) in self {
+            key.encode(writer)?;
+            value.encode(writer)?;
+        }
+        Ok(())
+    }
+
+    fn decode<R: Read>(reader: &mut R) -> Result<Self> {
+        let count = u64::decode(reader)?;
+        let mut entries = Self::new();
+        for _ in 0..count {
+            let key = K::decode(reader)?;
+            let value = V::decode(reader)?;
+            entries.insert(key, value);
+        }
+        Ok(entries)
+    }
+}
+
+impl Encode for blake3::Hash {
+    const ENCODE_SIZE: Option<usize> = Some(blake3::OUT_LEN);
+
+    fn encode<W: Write>(&self, writer: &mut W) -> Result<()> {
+        self.as_bytes().encode(writer)
+    }
+
+    fn decode<R: Read>(reader: &mut R) -> Result<Self> {
+        Ok(Self::from_bytes(<[u8; blake3::OUT_LEN]>::decode(reader)?))
     }
 }

@@ -48,9 +48,9 @@ fn run(commands: &Commands, config: &Config<Initialized>, backup: &Backup) -> Re
 
             if file_type.is_dir() {
                 backup.backup_folder(&to_backup)?;
+            } else {
+                backup.backup_file(&to_backup)?;
             }
-
-            backup.backup_file(&to_backup)?;
         }
 
         Commands::Restore { name } => {
