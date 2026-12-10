@@ -21,7 +21,7 @@ pub(crate) enum SnapEror {
     #[error("TomlSerializer")]
     TomlSerializer(#[from] toml::ser::Error),
     #[error("custom {0}")]
-    Custom(String),
+    Custom(&'static str),
     #[error("slice error: {0}")]
     Conversion(#[from] TryFromSliceError),
     #[error("system time: {0}")]

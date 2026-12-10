@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
 use std::hash::Hasher;
 use std::io::{BufWriter, Seek, Write};
@@ -5,7 +6,6 @@ use std::path::{Path, PathBuf};
 use std::random::{Rng, SystemRng};
 
 use blake3::Hash;
-use clap::builder::OsStr;
 
 use crate::small_helpers::error::SnapEror::InvalidFileName;
 use crate::small_helpers::error::{Result, SnapEror};
@@ -38,11 +38,12 @@ pub(crate) fn validate_file_name(name: &str) -> Result<()> {
     return Err(InvalidFileName(name.into()));
 }
 
+pub(crate) const SUFFIX_SIZE: usize = 8;
 /// joins to the filename a randomized ammount of bytes
 pub(crate) fn unique_path(path: impl AsRef<Path>) -> Result<PathBuf> {
     let path = path.as_ref();
 
-    let bytes = random_bytes::<8>();
+    let bytes = random_bytes::<SUFFIX_SIZE>();
 
     let suffix = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
 
@@ -59,4 +60,22 @@ fn random_bytes<const N: usize>() -> [u8; N] {
     let mut size = [0u8; N];
     random.fill_bytes(&mut size);
     size
+}
+
+pub(crate) trait Strip {
+    fn strip_prefix(&self) -> &Self;
+}
+impl Strip for OsStr {
+    fn strip_prefix(&self) -> &Self {
+        let bytes = self.as_encoded_bytes();
+        let suffix_len = 1 + SUFFIX_SIZE * 2;
+        let Some(name_len) = bytes.len().checked_sub(suffix_len) else {
+            return self;
+        };
+        let (name, suffix) = bytes.split_at(name_len);
+        if !name.is_empty() && suffix[0] == b'-' && suffix[1..].iter().all(u8::is_ascii_hexdigit) {
+            return self.slice_encoded_bytes(..name_len);
+        }
+        self
+    }
 }

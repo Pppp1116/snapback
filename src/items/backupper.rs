@@ -1,12 +1,40 @@
-use std::fs::{self, File, FileType};
+use std::collections::HashMap;
+use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read, stdin};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-use crate::items::footer::Footer;
+use blake3::Hash;
+
+use crate::items::footer::{Footer, ItemMetadata};
+use crate::items::symlink::Symlink;
 use crate::small_helpers::config::{Config, Initialized};
 use crate::small_helpers::error::{Result, SnapEror};
-use crate::small_helpers::tmp::validate_file_name;
+use crate::small_helpers::tmp::{Strip, validate_file_name};
+
+enum Entry {
+    File(Hash),
+    Folder,
+    Symlink,
+}
+
+pub(crate) const DIR_METADATA_NAME: &'static str = "metadata";
+struct Manifest {
+    hashmap: HashMap<PathBuf, Entry>,
+}
+impl Manifest {
+    pub(crate) fn new() -> Self {
+        Self {
+            hashmap: HashMap::new(),
+        }
+    }
+    pub(crate) fn insert(&mut self, key: impl Into<PathBuf>, value: Entry) {
+        self.hashmap.insert(key.into(), value);
+    }
+    pub(crate) fn get(&self, k: impl AsRef<Path>) -> Option<&Entry> {
+        self.hashmap.get(k.as_ref())
+    }
+}
 
 pub(crate) struct Backup<'a> {
     path: &'a Path,
@@ -20,16 +48,28 @@ impl<'a> Backup<'a> {
     }
 
     pub(crate) fn backup_file(&self, path: &Path) -> Result<()> {
-        self.backup_file_to(path, self.path)
+        self.backup_file_to(path, self.path)?;
+        Ok(())
     }
 
-    fn backup_file_to(&self, path: impl AsRef<Path>, dst: impl AsRef<Path>) -> Result<()> {
-        let resullt = || -> Result<()> {
+    pub(crate) fn extract_metadata_from_dir(&self, path: impl AsRef<Path>) -> Result<ItemMetadata> {
+        let path = path.as_ref().join(DIR_METADATA_NAME);
+
+        let metadata = ItemMetadata::read(path)?;
+
+        Ok(metadata)
+    }
+    fn backup_file_to(
+        &self,
+        path: impl AsRef<Path>,
+        dst: impl AsRef<Path>,
+    ) -> Result<blake3::Hash> {
+        let resullt = || -> Result<Hash> {
             let path = path.as_ref();
             let dst = dst.as_ref();
 
             let footer = Footer::new(path, dst)?;
-            footer.create()?;
+            let hash = footer.create()?.hash();
 
             println!(
                 "{} was saved",
@@ -37,11 +77,11 @@ impl<'a> Backup<'a> {
                     .ok_or(SnapEror::Custom("no name".into()))?
                     .display()
             );
-            Ok(())
+            Ok(hash)
         };
 
         match resullt() {
-            Ok(_) => Ok(()),
+            Ok(hash) => Ok(hash),
             Err(e) => {
                 eprintln!("failiure in critical path, aborting");
                 self.cleanup(dst)?;
@@ -49,9 +89,21 @@ impl<'a> Backup<'a> {
             }
         }
     }
-    fn backup_folder_to(&self, path: impl AsRef<Path>, dst_path: impl AsRef<Path>) -> Result<()> {
+    fn backup_folder_to(
+        &self,
+        path: impl AsRef<Path>,
+        dst_path: impl AsRef<Path>,
+        manifest: Option<&mut Manifest>,
+    ) -> Result<()> {
         let dst_path = dst_path.as_ref();
-        let dir = fs::read_dir(path)?;
+        let dir = fs::read_dir(&path)?;
+
+        let mut manifest = match manifest {
+            Some(man) => man,
+            None => &mut Manifest::new(),
+        };
+        let metadata = ItemMetadata::new(path.as_ref())?;
+        metadata.save(dst_path.join(DIR_METADATA_NAME))?;
 
         //use a closure so if parcial backups occur cleanup the directory
         //TODO test recursion, revise everything and handle errors and parcial backups
@@ -64,12 +116,19 @@ impl<'a> Backup<'a> {
                 let file_name = file.file_name();
 
                 if file_type.is_dir() {
-                    self.backup_folder_to(&file_path, &dst_path.join(&file_name))?;
+                    self.backup_folder_to(
+                        &file_path,
+                        &dst_path.join(&file_name),
+                        Some(&mut manifest),
+                    )?;
+                    manifest.insert(file_path, Entry::Folder);
                 } else if file_type.is_file() {
-                    self.backup_file_to(&file_path, &dst_path.join(&file_name))?;
+                    let hash = self.backup_file_to(&file_path, &dst_path.join(&file_name))?;
+                    manifest.insert(file_path, Entry::File(hash));
                 } else if file_type.is_symlink() {
-                    let target = std::fs::read_link(file_path)?;
-                    std::os::unix::fs::symlink(target, dst_path.join(file_name))?;
+                    let sym = Symlink::new(&file_path)?;
+                    sym.save(dst_path.join(file_name))?;
+                    manifest.insert(file_path, Entry::Symlink);
                 } else {
                     eprintln!(
                         "skiping backup for file type {:?} named {} because its type its not recognized",
@@ -105,41 +164,11 @@ impl<'a> Backup<'a> {
 
         let folder_name = path
             .file_name()
-            .ok_or(SnapEror::Custom("invalid name".to_string()))?;
+            .ok_or(SnapEror::Custom("invalid name".into()))?;
         let folder_dst = self.path.join(folder_name);
         fs::create_dir_all(&folder_dst)?;
 
-        self.backup_folder_to(path, &folder_dst)
-    }
-    fn update_dir_to(&self, name: impl AsRef<str>, path: impl AsRef<Path>) -> Result<()> {
-        let found = self.find(&name, stdin())?;
-        let path = path.as_ref();
-
-        let update = || -> Result<()> {
-            for item in fs::read_dir(found)? {
-                let item = item?;
-                let metadata = item.metadata()?;
-                let ftype = metadata.file_type();
-                let item_path = item.path();
-
-                if ftype.is_file() {
-                    self.backup_file(&name)?;
-                } else if ftype.is_dir() {
-                    self.update_dir_to(&name, item_path.join(item.file_name()))?;
-                } else if ftype.is_symlink() {
-                    Symlink::
-                }
-            }
-            Ok(())
-        };
-        match update() {
-            Ok(e) => Ok(e),
-            Err(e) => {
-                self.cleanup(path)?;
-                Err(e)
-            }
-        }
-        Ok(())
+        self.backup_folder_to(path, &folder_dst, None)
     }
 
     pub(crate) fn restore_file(&self, name: impl AsRef<str>) -> Result<()> {
@@ -178,13 +207,31 @@ impl<'a> Backup<'a> {
                 }
             };
 
-            if !ftype.is_file() {
-                continue;
+            let file_name = file.file_name();
+            let name = if ftype.is_file() {
+                file_name.strip_prefix()
+            } else {
+                file_name.as_os_str()
+            };
+            if ftype.is_dir() {
+                println!("dir: {}", name.display());
+            } else if ftype.is_symlink() {
+                println!("symlink: {}", name.display());
+            } else if ftype.is_file() {
+                println!("file: {}", name.display())
             }
-
-            let name = file.file_name();
-            println!("{}", name.display());
         }
+        Ok(())
+    }
+    pub(crate) fn delete(&self, name: impl AsRef<str>, input: impl Read) -> Result<()> {
+        let path = self.find(name, input)?;
+
+        if path.symlink_metadata()?.is_dir() {
+            fs::remove_dir_all(path)?;
+        } else {
+            fs::remove_file(path)?;
+        }
+
         Ok(())
     }
     fn find(&self, name: impl AsRef<str>, input: impl Read) -> Result<PathBuf> {
@@ -202,25 +249,49 @@ impl<'a> Backup<'a> {
             }
         }
         if found_list.is_empty() {
-            return Err(SnapEror::NoFilesNamed(name.to_string()));
+            return Err(SnapEror::NoFilesNamed(name.into()));
         } else if found_list.len() == 1 {
             return Ok(found_list.swap_remove(0));
         } else {
             let choosen = loop {
-                println!("Multiple files with name {name} were found");
-                println!("Please insert the number associated with the file you want");
+                println!("\nMultiple files with name {name} were found");
+                println!("\nPlease insert the number associated with the file you want");
 
                 for (i, path) in found_list.iter().enumerate() {
-                    let mut file = File::open(path)?;
-                    let (footer, _) = Footer::read_footer(&mut file)?;
-                    println!("{i})");
-                    println!("{}", footer.metadata());
+                    let file_name = path
+                        .file_name()
+                        .ok_or_else(|| SnapEror::Custom("filename error"))?;
+                    let file_type = path.symlink_metadata()?.file_type();
+                    let file_name = file_name.display();
+                    let metadata = if file_type.is_file() {
+                        println!("{i}) file: {file_name}");
+                        File::open(path)
+                            .map_err(SnapEror::from)
+                            .and_then(|mut file| Footer::read_footer(&mut file))
+                            .map(|(footer, _)| println!("{}", footer.metadata()))
+                    } else if file_type.is_dir() {
+                        println!("{i}) dir: {file_name}");
+                        self.extract_metadata_from_dir(path)
+                            .map(|metadata| println!("{metadata}"))
+                    } else {
+                        let kind = if file_type.is_symlink() {
+                            "symlink"
+                        } else {
+                            "entry"
+                        };
+                        println!("{i}) {kind}: {file_name}");
+                        continue;
+                    };
+
+                    if let Err(error) = metadata {
+                        println!("Backup metadata unavailable ({error})");
+                    }
                 }
 
                 let mut line = String::new();
                 let read = input.read_line(&mut line)?;
                 if read == 0 {
-                    return Err(SnapEror::Custom("EOF".to_string()));
+                    return Err(SnapEror::Custom("EOF".into()));
                 }
                 let Ok(selection) = line.trim().parse::<usize>() else {
                     println!("please insert valid number");
@@ -268,6 +339,23 @@ mod tests {
                 fs::remove_file(path).unwrap();
             })
     }
+
+    #[test]
+    fn remove_with_legacy_folder_and_matching_archive() {
+        let dir = tempdir().unwrap();
+        let store = dir.path().join("snapback");
+        let legacy_folder = store.join("snapback");
+        fs::create_dir_all(&legacy_folder).unwrap();
+        let backup = Backup { path: &store };
+        let source_file = dir.path().join("source");
+        fs::write(&source_file, b"example data").unwrap();
+        backup.backup_file(&source_file).unwrap();
+
+        backup.delete("snapback", &b"1\n"[..]).unwrap();
+        assert_eq!(fs::read_dir(&store).unwrap().count(), 1);
+        assert!(source_file.exists());
+    }
+
     #[test]
     fn backup_failure_cleanup() {
         let report = faine::Runner::default()
@@ -318,7 +406,7 @@ mod tests {
                     let path = src.clone().join(file_name);
                     fs::write(path, &contents_1).unwrap();
                 }
-                backup.backup_folder_to(&src, &dst).unwrap();
+                backup.backup_folder_to(&src, &dst, None).unwrap();
 
                 for name in &list {
                     assert!(dst.join(name).exists())
@@ -346,7 +434,7 @@ mod tests {
                     fs::write(src.join(name), contents).unwrap();
                 }
 
-                match backup.backup_folder_to(&src, &dst) {
+                match backup.backup_folder_to(&src, &dst, None) {
                     Ok(_) => {
                         for name in list {
                             assert!(dst.join(name).exists());

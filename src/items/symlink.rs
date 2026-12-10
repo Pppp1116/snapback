@@ -46,9 +46,4 @@ impl Symlink {
     }
 }
 
-#[cfg(test)]
-mod tests{
-    use super::*;
 
-
-}

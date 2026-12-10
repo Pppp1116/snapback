@@ -1,4 +1,5 @@
 #![allow(incomplete_features)]
+#![feature(os_str_slice)]
 #![feature(random)]
 
 use std::fs;
@@ -16,6 +17,7 @@ mod items;
 mod small_helpers;
 
 #[derive(Debug, Parser, Clone)]
+#[command(arg_required_else_help = true)]
 #[command(version, about = "A local backup engine for linux")]
 enum Commands {
     #[command(alias = "backup")]
@@ -29,17 +31,20 @@ enum Commands {
         name: String,
     },
     List,
+    Remove{
+        name: String,
+    }
 }
 
 fn main() -> Result<()> {
     let commands = Commands::parse();
     let config = Config::open()?;
     let backup = Backup::new(&config)?;
-    run(&commands, &config, &backup)
+    run(&commands, &backup)
 }
 
 #[inline]
-fn run(commands: &Commands, config: &Config<Initialized>, backup: &Backup) -> Result<()> {
+fn run(commands: &Commands, backup: &Backup) -> Result<()> {
     match commands {
         Commands::New { to_backup } => {
             let to_backup = to_backup.as_deref().unwrap_or(Path::new("."));
@@ -63,6 +68,9 @@ fn run(commands: &Commands, config: &Config<Initialized>, backup: &Backup) -> Re
         }
         Commands::List => {
             backup.list()?;
+        }
+        Commands::Remove { name } => {
+            backup.delete(name, std::io::stdin())?;
         }
     }
     Ok(())

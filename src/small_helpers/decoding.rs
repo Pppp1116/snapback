@@ -1,5 +1,7 @@
+use std::collections::HashMap;
 use std::convert::AsRef;
 use std::ffi::{OsStr, OsString};
+use std::hash::Hash;
 use std::io::{Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
@@ -110,5 +112,42 @@ impl<const T: usize> Encode for [u8; T] {
         reader.read_exact(&mut buf)?;
 
         Ok(buf)
+    }
+}
+impl<K: Encode + Eq + Hash, V: Encode> Encode for HashMap<K, V> {
+    const ENCODE_SIZE: Option<usize> = None;
+
+    fn encode<W: std::io::Write>(&self, writter: &mut W) -> Result<()> {
+        let len = self.len() as u64;
+
+        writter.write_all(&len.to_le_bytes())?;
+        for (k, v) in self {
+            k.encode(writter)?;
+            v.encode(writter)?;
+        }
+
+        Ok(())
+    }
+    fn decode<R: std::io::Read>(reader: &mut R) -> Result<Self>
+    where
+        Self: Sized,
+    {
+        let mut buf = [0u8; size_of::<u64>()];
+        reader.read_exact(&mut buf)?;
+
+        let num = u64::from_le_bytes(buf);
+
+        let mut hasmap = HashMap::new();
+
+        if num > MAX_TEST_SIZE {
+            return Err(SnapEror::InvalidTextLen(num));
+        }
+
+        for _ in 0..num {
+            let key = K::decode(reader)?;
+            let value = V::decode(reader)?;
+            hasmap.insert(key, value);
+        }
+        Ok(hasmap)
     }
 }
