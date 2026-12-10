@@ -1,6 +1,4 @@
-use std::collections::BTreeMap;
-use std::fs::File;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 #[cfg(test)]
 use bolero::TypeGenerator;
@@ -8,42 +6,9 @@ use bolero::TypeGenerator;
 use bolero::generator::*;
 use encode_macro::Encode;
 
-use crate::io::atomic_writer::{AtommicWriter, Finalize};
 use crate::small_helpers::decoding::Encode;
 use crate::small_helpers::error::{Result, SnapEror};
 use crate::small_helpers::time::Time;
-
-pub(super) const MANIFEST_NAME: &str = ".snapback-manifest";
-
-#[derive(Debug, Encode, PartialEq, Eq)]
-pub(super) enum Entry {
-    File(blake3::Hash),
-    Folder,
-    Symlink(PathBuf),
-}
-
-#[derive(Default, Encode)]
-pub(super) struct Manifest(BTreeMap<PathBuf, Entry>);
-
-impl Manifest {
-    pub(super) fn extract(folder: &Path) -> Result<Self> {
-        Self::decode(&mut File::open(folder.join(MANIFEST_NAME))?)
-    }
-
-    pub(super) fn get(&self, path: &Path) -> Option<&Entry> {
-        self.0.get(path)
-    }
-
-    pub(super) fn insert(&mut self, path: PathBuf, entry: Entry) {
-        self.0.insert(path, entry);
-    }
-
-    pub(super) fn save(&self, folder: &Path) -> Result<()> {
-        let mut writer = AtommicWriter::new(folder.join(MANIFEST_NAME))?;
-        self.encode(&mut writer)?;
-        writer.finalize()
-    }
-}
 
 //Metadata related to an File
 #[derive(Debug, Encode, PartialEq, Eq, Clone)]

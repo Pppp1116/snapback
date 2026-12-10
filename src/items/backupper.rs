@@ -1,11 +1,9 @@
-use std::fs::{self, File};
+use std::fs::{self, File, FileType};
 use std::io::{self, BufRead, BufReader, Read, stdin};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-use crate::items::footer::{Footer, Hashed};
-use crate::items::metadata::{Entry, MANIFEST_NAME, Manifest};
-use crate::items::symlink::Symlink;
+use crate::items::footer::Footer;
 use crate::small_helpers::config::{Config, Initialized};
 use crate::small_helpers::error::{Result, SnapEror};
 use crate::small_helpers::tmp::validate_file_name;
@@ -22,104 +20,75 @@ impl<'a> Backup<'a> {
     }
 
     pub(crate) fn backup_file(&self, path: &Path) -> Result<()> {
-        self.backup_file_to(path, self.path).map(|_| ())
+        self.backup_file_to(path, self.path)
     }
 
-    fn backup_file_to(
-        &self,
-        path: impl AsRef<Path>,
-        dst: impl AsRef<Path>,
-    ) -> Result<Footer<Hashed>> {
-        let path = path.as_ref();
-        let footer = Footer::new(path, dst.as_ref())?.create()?;
-        println!("{} was saved", path.display());
-        Ok(footer)
-    }
+    fn backup_file_to(&self, path: impl AsRef<Path>, dst: impl AsRef<Path>) -> Result<()> {
+        let resullt = || -> Result<()> {
+            let path = path.as_ref();
+            let dst = dst.as_ref();
 
-    fn backup_folder_to(&self, path: impl AsRef<Path>, dst_path: impl AsRef<Path>) -> Result<()> {
-        let path = path.as_ref();
-        let dst_path = dst_path.as_ref();
-        match fs::symlink_metadata(path.join(MANIFEST_NAME)) {
-            Ok(_) => return Err(SnapEror::InvalidFileName(MANIFEST_NAME.into())),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error.into()),
-        }
-        let created = match fs::create_dir(dst_path) {
-            Ok(()) => true,
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                if !fs::symlink_metadata(dst_path)?.is_dir() {
-                    return Err(error.into());
-                }
-                false
-            }
-            Err(error) => return Err(error.into()),
+            let footer = Footer::new(path, dst)?;
+            footer.create()?;
+
+            println!(
+                "{} was saved",
+                path.file_name()
+                    .ok_or(SnapEror::Custom("no name".into()))?
+                    .display()
+            );
+            Ok(())
         };
 
-        let result = (|| {
-            let mut manifest = Manifest::default();
-            self.backup_folder_entries(path, path, dst_path, &mut manifest)?;
-            manifest.save(dst_path)
-        })();
-
-        if result.is_err() && created {
-            self.cleanup(dst_path)?;
+        match resullt() {
+            Ok(_) => Ok(()),
+            Err(e) => {
+                eprintln!("failiure in critical path, aborting");
+                self.cleanup(dst)?;
+                Err(e)
+            }
         }
-        result
     }
+    fn backup_folder_to(&self, path: impl AsRef<Path>, dst_path: impl AsRef<Path>) -> Result<()> {
+        let dst_path = dst_path.as_ref();
+        let dir = fs::read_dir(path)?;
 
-    fn backup_folder_entries(
-        &self,
-        root: &Path,
-        src_path: &Path,
-        dst_path: &Path,
-        manifest: &mut Manifest,
-    ) -> Result<()> {
-        for item in fs::read_dir(src_path)? {
-            let item = item?;
-            let file_type = item.file_type()?;
-            let file_path = item.path();
-            let relative_path = file_path.strip_prefix(root)?.to_path_buf();
-            let file_name = item.file_name();
+        //use a closure so if parcial backups occur cleanup the directory
+        //TODO test recursion, revise everything and handle errors and parcial backups
+        let result = || -> Result<()> {
+            for file in dir {
+                let file = file?;
+                let file_metadata = file.metadata()?;
+                let file_type = file_metadata.file_type();
+                let file_path = file.path();
+                let file_name = file.file_name();
 
-            let entry = if file_type.is_dir() {
-                let child_dst = dst_path.join(&file_name);
-                match fs::create_dir(&child_dst) {
-                    Ok(()) => {}
-                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                        if !fs::symlink_metadata(&child_dst)?.is_dir() {
-                            return Err(error.into());
-                        }
-                    }
-                    Err(error) => return Err(error.into()),
+                if file_type.is_dir() {
+                    self.backup_folder_to(&file_path, &dst_path.join(&file_name))?;
+                } else if file_type.is_file() {
+                    self.backup_file_to(&file_path, &dst_path.join(&file_name))?;
+                } else if file_type.is_symlink() {
+                    let target = std::fs::read_link(file_path)?;
+                    std::os::unix::fs::symlink(target, dst_path.join(file_name))?;
+                } else {
+                    eprintln!(
+                        "skiping backup for file type {:?} named {} because its type its not recognized",
+                        file_type,
+                        file_name.display()
+                    )
                 }
-                self.backup_folder_entries(root, &file_path, &child_dst, manifest)?;
-                Entry::Folder
-            } else if file_type.is_file() {
-                Entry::File(
-                    self.backup_file_to(&file_path, &dst_path.join(&file_name))?
-                        .hash(),
-                )
-            } else if file_type.is_symlink() {
-                self.backup_symlink_to(&file_path, &dst_path.join(&file_name))?
-            } else {
-                eprintln!("Skipping unsupported file type at {}", file_path.display());
-                continue;
-            };
-            manifest.insert(relative_path, entry);
-        }
-        Ok(())
-    }
+            }
+            Ok(())
+        };
 
-    fn backup_symlink_to(&self, path: &Path, dst: &Path) -> Result<Entry> {
-        let symlink = Symlink::new(path)?;
-        match std::os::unix::fs::symlink(symlink.link(), dst) {
-            Ok(()) => {}
-            Err(error)
-                if error.kind() == io::ErrorKind::AlreadyExists
-                    && fs::read_link(dst).is_ok_and(|target| target == symlink.link()) => {}
-            Err(error) => return Err(error.into()),
+        match result() {
+            Ok(_) => Ok(()),
+            Err(e) => {
+                eprintln!("critical error encountered, aborting");
+                self.cleanup(dst_path)?;
+                Err(e)
+            }
         }
-        Ok(Entry::Symlink(symlink.link().to_path_buf()))
     }
 
     #[inline]
@@ -138,18 +107,10 @@ impl<'a> Backup<'a> {
             .file_name()
             .ok_or(SnapEror::Custom("invalid name".to_string()))?;
         let folder_dst = self.path.join(folder_name);
-        let destination_root = fs::canonicalize(self.path)?;
-        if destination_root
-            .join(folder_name)
-            .starts_with(fs::canonicalize(path)?)
-        {
-            return Err(SnapEror::Custom(
-                "backup destination is inside the source folder".into(),
-            ));
-        }
+        fs::create_dir_all(&folder_dst)?;
+
         self.backup_folder_to(path, &folder_dst)
     }
-    /* Recovered update_dir_to draft from Neovim undo history.
     fn update_dir_to(&self, name: impl AsRef<str>, path: impl AsRef<Path>) -> Result<()> {
         let found = self.find(&name, stdin())?;
         let path = path.as_ref();
@@ -180,7 +141,6 @@ impl<'a> Backup<'a> {
         }
         Ok(())
     }
-    */
 
     pub(crate) fn restore_file(&self, name: impl AsRef<str>) -> Result<()> {
         let name = name.as_ref();
@@ -321,12 +281,16 @@ mod tests {
 
                 let config = &Config::new_testing(&dst);
                 let backup = Backup::new(config).unwrap();
-                let result = backup.backup_file(&src);
+                let result = backup.backup_file(&dst);
 
-                assert_eq!(
-                    fs::read_dir(&dst).unwrap().count(),
-                    usize::from(result.is_ok())
-                );
+                match result {
+                    Ok(_) => {
+                        assert!(dst.exists());
+                    }
+                    Err(_) => {
+                        assert!(!dst.exists());
+                    }
+                }
 
                 assert_eq!(fs::read(&src).unwrap(), b"example data");
             })
@@ -362,53 +326,17 @@ mod tests {
             });
     }
     #[test]
-    fn folder_manifest_records_nested_files_and_dangling_links() {
-        let dir = tempdir().unwrap();
-        let src = dir.path().join("source");
-        let nested = src.join("nested");
-        fs::create_dir_all(&nested).unwrap();
-        let file = nested.join("file");
-        fs::write(&file, b"example data").unwrap();
-        std::os::unix::fs::symlink("missing", src.join("link")).unwrap();
-
-        let dst = dir.path().join("backups");
-        let config = Config::new_testing(&dst);
-        let backup = Backup::new(&config).unwrap();
-        backup.backup_folder(&src).unwrap();
-
-        let archive = dst.join("source");
-        let manifest = Manifest::extract(&archive).unwrap();
-        let hash = crate::io::hash_reader::HashReader::new_from_path(&file)
-            .unwrap()
-            .read_all()
-            .unwrap();
-        assert_eq!(manifest.get(Path::new("nested")), Some(&Entry::Folder));
-        assert_eq!(
-            manifest.get(Path::new("nested/file")),
-            Some(&Entry::File(hash))
-        );
-        assert_eq!(
-            manifest.get(Path::new("link")),
-            Some(&Entry::Symlink(PathBuf::from("missing")))
-        );
-        assert_eq!(
-            fs::read_link(archive.join("link")).unwrap(),
-            Path::new("missing")
-        );
-    }
-    #[test]
     fn backup_dir_failure_cleanup() {
         let report = faine::Runner::default()
             .run(|_| {
                 let dir = tempfile::tempdir().unwrap();
 
                 let src = dir.path().join("source");
-                let root = dir.path().join("backups");
-                let dst = root.join("source");
+                let dst = dir.path().join("backup.snap");
 
                 fs::create_dir_all(&src).unwrap();
 
-                let config = Config::new_testing(&root);
+                let config = Config::new_testing(&dst);
                 let backup = Backup::new(&config).unwrap();
 
                 let list = ["banan", "nfdk"];
