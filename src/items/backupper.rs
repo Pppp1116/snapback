@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use blake3::Hash;
 
+use crate::io::hash_reader::HashReader;
 use crate::items::footer::{Footer, ItemMetadata};
 use crate::items::symlink::Symlink;
 use crate::small_helpers::config::{Config, Initialized};
@@ -96,45 +97,47 @@ impl<'a> Backup<'a> {
         manifest: Option<&mut Manifest>,
     ) -> Result<()> {
         let dst_path = dst_path.as_ref();
-        let dir = fs::read_dir(&path)?;
-
-        let mut manifest = match manifest {
+        let src = path.as_ref();
+        let manifest = match manifest {
             Some(man) => man,
             None => &mut Manifest::new(),
         };
-        let metadata = ItemMetadata::new(path.as_ref())?;
-        metadata.save(dst_path.join(DIR_METADATA_NAME))?;
 
         //use a closure so if parcial backups occur cleanup the directory
         //TODO test recursion, revise everything and handle errors and parcial backups
-        let result = || -> Result<()> {
-            for file in dir {
-                let file = file?;
-                let file_metadata = file.metadata()?;
-                let file_type = file_metadata.file_type();
-                let file_path = file.path();
-                let file_name = file.file_name();
+        let mut result = || -> Result<()> {
+            // metadata is inside closure so cleanup affects it if it errors
+            let metadata = ItemMetadata::new(path.as_ref())?;
+            metadata.save(dst_path.join(DIR_METADATA_NAME))?;
+            let mut stack: Vec<PathBuf> = vec![src.into()];
 
-                if file_type.is_dir() {
-                    self.backup_folder_to(
-                        &file_path,
-                        &dst_path.join(&file_name),
-                        Some(&mut manifest),
-                    )?;
-                    manifest.insert(file_path, Entry::Folder);
-                } else if file_type.is_file() {
-                    let hash = self.backup_file_to(&file_path, &dst_path.join(&file_name))?;
-                    manifest.insert(file_path, Entry::File(hash));
-                } else if file_type.is_symlink() {
-                    let sym = Symlink::new(&file_path)?;
-                    sym.save(dst_path.join(file_name))?;
-                    manifest.insert(file_path, Entry::Symlink);
-                } else {
-                    eprintln!(
-                        "skiping backup for file type {:?} named {} because its type its not recognized",
-                        file_type,
-                        file_name.display()
-                    )
+            while let Some(path) = stack.pop() {
+                for entry in fs::read_dir(path)? {
+                    let entry = entry?;
+                    let file_path = entry.path();
+                    let relative_path = file_path.strip_prefix(src)?;
+                    let file_type = entry.file_type()?;
+
+                    let dst = dst_path.join(relative_path);
+                    // if is file process it to dst
+                    // dst is the dst path + relative_path
+                    if file_type.is_file() {
+                        let hash = self.backup_file_to(&file_path, &dst)?;
+                        manifest.insert(relative_path, Entry::File(hash));
+                    }
+                    // if is dir push to `stack`
+                    else if file_type.is_dir() {
+                        manifest.insert(relative_path, Entry::Folder);
+                        fs::create_dir_all(&dst)?;
+                        stack.push(file_path);
+                    }
+                    //if is symlink process  it to dst
+                    //dst is dst_path + relative_path
+                    else if file_type.is_symlink() {
+                        manifest.insert(relative_path, Entry::Symlink);
+                        let symlink = Symlink::new(file_path)?;
+                        symlink.save(&dst)?;
+                    }
                 }
             }
             Ok(())
@@ -311,6 +314,7 @@ impl<'a> Backup<'a> {
 mod tests {
     use std::io::stdin;
 
+    use bolero::hash::HashSet;
     use tempfile::tempdir;
 
     use super::*;
@@ -412,6 +416,47 @@ mod tests {
                     assert!(dst.join(name).exists())
                 }
             });
+    }
+    #[test]
+    fn backup_nested_dir() {
+        let tmp = tempfile::tempdir().unwrap();
+
+        let src = tmp.path().join("src");
+        let dst = tmp.path().join("dst");
+
+        let files = ["a.txt", "dir/b.txt", "dir/nested/c.txt", "other/d.txt"];
+
+        let paths: Vec<PathBuf> = files.iter().map(|file| src.join(file)).collect();
+
+        for path in &paths {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, b"Hello world").unwrap();
+        }
+
+        let config = Config::new_testing(&dst);
+        let backup = Backup::new(&config).unwrap();
+
+        backup.backup_folder(&src).unwrap();
+
+        let mut backups = vec![];
+        for file in fs::read_dir(&dst).unwrap() {
+            let file = file.unwrap();
+
+            backups.push(file.path())
+        }
+
+        let dst_paths: Vec<PathBuf> = files.iter().map(|name| dst.join(name)).collect();
+
+        let dst_paths = dst_paths
+            .iter()
+            .map(|path| path.strip_prefix(&dst).unwrap())
+            .collect::<HashSet<_>>();
+        let src_paths = paths
+            .iter()
+            .map(|path| path.strip_prefix(&src).unwrap())
+            .collect::<HashSet<_>>();
+
+        assert_eq!(src_paths, dst_paths)
     }
     #[test]
     fn backup_dir_failure_cleanup() {
