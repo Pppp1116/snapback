@@ -6,6 +6,8 @@ use std::io::{Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 
+use blake3::{Hash, OUT_LEN};
+
 use crate::small_helpers::error::{Result, SnapEror};
 
 pub(crate) trait Encode {
@@ -149,5 +151,23 @@ impl<K: Encode + Eq + Hash, V: Encode> Encode for HashMap<K, V> {
             hasmap.insert(key, value);
         }
         Ok(hasmap)
+    }
+}
+impl Encode for blake3::Hash {
+    const ENCODE_SIZE: Option<usize> = Some(blake3::OUT_LEN);
+
+    fn encode<W: std::io::Write>(&self, writter: &mut W) -> Result<()> {
+        writter.write_all(self.as_bytes())?;
+        Ok(())
+    }
+
+    fn decode<R: std::io::Read>(reader: &mut R) -> Result<Self>
+    where
+        Self: Sized,
+    {
+        let mut buf = [0u8; OUT_LEN];
+        reader.read_exact(&mut buf)?;
+
+        Ok(blake3::Hash::from_bytes(buf))
     }
 }

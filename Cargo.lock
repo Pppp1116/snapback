@@ -782,6 +782,7 @@ dependencies = [
  "color-backtrace",
  "encode_macro",
  "faine",
+ "rustix",
  "serde",
  "tempfile",
  "thiserror",

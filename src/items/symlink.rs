@@ -9,8 +9,6 @@ use crate::io::hash_writer::{self, HashWriter};
 use crate::small_helpers::decoding::Encode;
 use crate::small_helpers::error::Result;
 
-
-
 #[derive(Encode)]
 pub(crate) struct Symlink {
     link: PathBuf,
@@ -28,8 +26,8 @@ impl Symlink {
         let mut writer = AtommicWriter::new(path.as_ref())?;
         self.encode(&mut writer)
     }
-    
-    fn read(path: impl AsRef<Path>) -> Result<Self> {
+
+    pub(crate) fn read(path: impl AsRef<Path>) -> Result<Self> {
         let mut file = File::open(path.as_ref())?;
         Symlink::decode(&mut file)
     }
@@ -41,9 +39,18 @@ impl Symlink {
             .open(&symlink.path)?;
         symlink.encode(&mut dst)
     }
-    pub(crate) fn link(&self)->&Path{
+    pub(crate) fn link(&self) -> &Path {
         &self.link
     }
 }
 
-
+//impl mannually bcs we only care about the pointed dst
+impl PartialEq for Symlink {
+    fn eq(&self, other: &Self) -> bool {
+        self.link == other.link
+    }
+    fn ne(&self, other: &Self) -> bool {
+        self.link != other.link
+    }
+}
+impl Eq for Symlink {}

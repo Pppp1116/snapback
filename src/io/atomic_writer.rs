@@ -10,6 +10,8 @@ use crate::small_helpers::error::{Result, SnapEror};
 use crate::small_helpers::tmp::tmp_path;
 
 #[must_use = "its important to get errors so the writes are safe"]
+///the file is not required to exist
+///
 pub(crate) struct AtommicWriter {
     dst: PathBuf,
     tmp_path: PathBuf,

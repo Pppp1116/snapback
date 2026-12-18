@@ -5,18 +5,24 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use blake3::Hash;
+use encode_macro::Encode;
+use rustix::fs::{CWD, RenameFlags, renameat_with};
+use tempfile::{tempdir, tempdir_in};
 
+use crate::io::atomic_writer::{AtommicWriter, Finalize};
 use crate::io::hash_reader::HashReader;
 use crate::items::footer::{Footer, ItemMetadata};
-use crate::items::symlink::Symlink;
+use crate::items::symlink::{self, Symlink};
 use crate::small_helpers::config::{Config, Initialized};
+use crate::small_helpers::decoding::Encode;
 use crate::small_helpers::error::{Result, SnapEror};
 use crate::small_helpers::tmp::{Strip, validate_file_name};
 
+#[derive(Encode)]
 enum Entry {
     File(Hash),
     Folder,
-    Symlink,
+    Symlink(Symlink),
 }
 
 pub(crate) const DIR_METADATA_NAME: &'static str = "metadata";
@@ -24,6 +30,7 @@ struct Manifest {
     hashmap: HashMap<PathBuf, Entry>,
 }
 impl Manifest {
+    const MANIFEST_NAME: &str = "manifest";
     pub(crate) fn new() -> Self {
         Self {
             hashmap: HashMap::new(),
@@ -34,6 +41,26 @@ impl Manifest {
     }
     pub(crate) fn get(&self, k: impl AsRef<Path>) -> Option<&Entry> {
         self.hashmap.get(k.as_ref())
+    }
+
+    //automaticly ads manifest name
+    pub(crate) fn save(&self, dir: impl AsRef<Path>) -> Result<()> {
+        let dir = dir.as_ref();
+
+        let path = dir.join(Self::MANIFEST_NAME);
+
+        let mut atom = AtommicWriter::new(path)?;
+
+        self.hashmap.encode(&mut atom)?;
+
+        atom.finalize()?;
+        Ok(())
+    }
+    fn from(path: impl AsRef<Path>) -> Result<Self> {
+        let mut file = File::open(path.as_ref().join(Self::MANIFEST_NAME))?;
+        let hashmap = HashMap::<PathBuf, Entry>::decode(&mut file)?;
+
+        Ok(Self { hashmap })
     }
 }
 
@@ -134,12 +161,13 @@ impl<'a> Backup<'a> {
                     //if is symlink process  it to dst
                     //dst is dst_path + relative_path
                     else if file_type.is_symlink() {
-                        manifest.insert(relative_path, Entry::Symlink);
                         let symlink = Symlink::new(file_path)?;
                         symlink.save(&dst)?;
+                        manifest.insert(relative_path, Entry::Symlink(symlink));
                     }
                 }
             }
+            manifest.save(dst_path);
             Ok(())
         };
 
@@ -151,6 +179,102 @@ impl<'a> Backup<'a> {
                 Err(e)
             }
         }
+    }
+    /// this function attempts to update backup of a dir.
+    /// It tries to not replace files when there are no changes for that it uses [`Entry`]
+    ///
+    /// In case it goes wrong it doesnt apply anything and it gets the directory to its original state.
+    /// for that behavior it uses `hardlink`.
+    /// In case everything goes well it atomicly replaces directorys
+    fn update_folder(&self, src: impl AsRef<Path>) -> Result<()> {
+        let src = src.as_ref();
+        let metadata = self.extract_metadata_from_dir(src)?;
+        let name = src
+            .file_name()
+            .ok_or_else(|| SnapEror::InvalidFileName("".into()))?
+            .to_string_lossy();
+
+        let dst_path = self.find(name, stdin())?;
+        let parent = dst_path
+            .parent()
+            .ok_or(|| SnapEror::Custom("parent error".into()))?;
+
+        //start a hardlink in case of failiure
+        let temdir = tempdir_in(parent)?;
+        fs::hard_link(dst_path, temdir.path())?;
+
+        let result = || -> Result<()> {
+            let manifest = Manifest::from(dst_path)?;
+            let mut stack = vec![src.to_owned()];
+
+            while let Some(path) = stack.pop() {
+                for item in fs::read_dir(path)? {
+                    let item = item?;
+                    let path = item.path();
+                    let relative_path = path.strip_prefix(src)?;
+                    let file_type = item.file_type()?;
+                    let dst = dst_path.join(relative_path);
+
+                    // returns entry if it exists
+                    // WARNING:
+                    //          we still need to check if versions have same content
+                    let entry = match manifest.get(relative_path) {
+                        Some(entry) => entry,
+                        None => {
+                            //if dir is missing we back it up normally
+                            if file_type.is_dir() {
+                                self.backup_folder_to(path, dst, None)?;
+                            }
+                            // if file is missing backup normally  to dst
+                            else if file_type.is_file() {
+                                self.backup_file_to(path, dst)?;
+                            }
+                            // if symlink missing create new backup
+                            else if file_type.is_symlink() {
+                                let symlink = Symlink::new(path)?;
+
+                                symlink.save(dst)?;
+                            }
+                            continue;
+                        }
+                    };
+                    match *entry {
+                        Entry::File(hash) => {
+                            let current_hash = HashReader::new_from_path(path)?.read_all()?;
+                            //updsate file
+                            if hash != current_hash {
+                                self.backup_file_to(path, dst)?;
+                            }
+                        }
+                        Entry::Folder => {
+                            if !path.exists() {
+                                fs::create_dir(path)?;
+                            }
+                            stack.push(path);
+                        }
+                        Entry::Symlink(before) => {
+                            //backup symlinkk
+                            let symlink_current = Symlink::read(path)?;
+
+                            //if the current backed up symlink differs from the current overwrite it
+                            if symlink_current != before {
+                                symlink_current.save(dst);
+                            }
+                        }
+                    }
+                }
+            }
+            Ok(())
+        };
+        match result() {
+            //atomicly replace hardlink
+            Ok(_) => {
+                renameat_with(CWD, temdir.path(), CWD, dst_path, RenameFlags::EXCHANGE)?;
+            }
+            //hardlink is auto drop
+            Err(_) => (),
+        }
+        Ok(())
     }
 
     #[inline]
