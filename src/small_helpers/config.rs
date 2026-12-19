@@ -4,6 +4,7 @@ use std::io::ErrorKind::NotFound;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
+use crate::io::atomic_writer::{AtommicWriter, Finalize};
 use crate::small_helpers::error::{Result, SnapError};
 
 pub(crate) trait ConfigState {
@@ -80,6 +81,7 @@ impl Config<Initialized> {
     // Auto saves config
     pub(crate) fn set_backup_path_to(&mut self, path: impl AsRef<Path>) -> Result<()> {
         let path = path.as_ref();
+        let path = fs::canonicalize(path)?;
 
         if !path.is_dir() {
             let file_type = path.metadata()?.file_type();
@@ -115,14 +117,12 @@ impl Config<Initialized> {
     }
     pub(crate) fn save(&mut self) -> Result<()> {
         let settings_path = get_settings_path()?;
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(settings_path)?;
+        let mut writer = AtommicWriter::new(settings_path)?;
         let serialized = toml::to_string_pretty(&self)?;
 
-        file.write_all(serialized.as_bytes())?;
+        writer.commit(serialized.as_bytes())?;
+        writer.finalize()?;
+
         Ok(())
     }
 }
