@@ -7,10 +7,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use clap::{Parser, Subcommand};
+use rustix;
+use rustix::fs::{CWD, RenameFlags};
 use small_helpers::error::Result;
 
 use crate::items::backupper::Backup;
 use crate::small_helpers::config::{Config, Initialized};
+use crate::small_helpers::error::SnapError;
 use crate::small_helpers::tmp::validate_file_name;
 
 mod io;
@@ -22,7 +25,11 @@ enum ConfigCommand {
     #[command(alias = "dir")]
     ShowDir,
     #[command(alias = "set")]
-    SetPath { path: PathBuf },
+    SetPath {
+        path: PathBuf,
+        #[arg(short = 'm', long = "move")]
+        moving: bool,
+    },
 }
 
 #[derive(Debug, Parser)]
@@ -106,8 +113,26 @@ fn run(commands: &Commands, backup: &Backup, mut config: Config<Initialized>) ->
             }
         }
         Commands::Config { inst } => match inst {
-            ConfigCommand::SetPath { path } => {
-                config.set_backup_path_to(path)?;
+            ConfigCommand::SetPath { path, moving } => {
+                let old_path = config.backup_path()?.to_path_buf();
+                let path = std::path::absolute(path)?;
+
+                if *moving {
+                    rustix::fs::renameat_with(CWD, &old_path, CWD, &path, RenameFlags::NOREPLACE)?;
+                }
+
+                if let Err(err) = config.set_backup_path_to(&path) {
+                    if *moving {
+                        rustix::fs::renameat_with(
+                            CWD,
+                            &path,
+                            CWD,
+                            &old_path,
+                            RenameFlags::NOREPLACE,
+                        )?;
+                    }
+                    return Err(err);
+                }
             }
             ConfigCommand::ShowDir => {
                 let path = config.backup_path()?;
