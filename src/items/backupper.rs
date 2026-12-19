@@ -123,7 +123,7 @@ impl<'a> Backup<'a> {
             Ok(hash) => Ok(hash),
             Err(e) => {
                 eprintln!("failiure in critical path, aborting");
-                self.cleanup(dst)?;
+                self.cleanup(path)?;
                 Err(e)
             }
         }
