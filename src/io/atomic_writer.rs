@@ -1,10 +1,6 @@
 use std::fs::{File, OpenOptions};
-use std::hash::Hasher;
-use std::io::{BufWriter, Cursor, Seek, Write};
-use std::path::{Path, PathBuf};
-use std::random::{Rng, SystemRng};
-
-use blake3::Hash;
+use std::io::{BufWriter, Seek, Write};
+use std::path::PathBuf;
 
 use crate::small_helpers::error::{Result, SnapError};
 use crate::small_helpers::tmp::tmp_path;

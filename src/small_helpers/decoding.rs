@@ -5,7 +5,7 @@ use std::io::{Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 
-use blake3::{Hash, OUT_LEN};
+use blake3::OUT_LEN;
 
 use crate::small_helpers::error::{Result, SnapError};
 

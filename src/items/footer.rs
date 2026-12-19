@@ -12,7 +12,7 @@ use encode_macro::Encode;
 
 use crate::io::atomic_writer::{AtommicWriter, Finalize};
 use crate::io::hash_writer::HashWriter;
-use crate::io::readers::{BufferIterator, IntoReader};
+use crate::io::readers::BufferIterator;
 use crate::small_helpers::decoding::Encode;
 use crate::small_helpers::error::{Result, SnapError};
 use crate::small_helpers::time::Time;
@@ -77,7 +77,7 @@ impl ItemMetadata {
         }
 
         Ok(Self {
-            path: path.into(),
+            path,
             time,
         })
     }
@@ -112,12 +112,12 @@ impl ItemMetadata {
     }
     pub(crate) fn append_metadata_if_needed(path: impl Into<PathBuf>) -> PathBuf {
         let path = path.into();
-        let path = if !path.ends_with(Self::DIR_METADATA_NAME) {
+        
+        if !path.ends_with(Self::DIR_METADATA_NAME) {
             path.join(Self::DIR_METADATA_NAME)
         } else {
             path
-        };
-        path
+        }
     }
 }
 
@@ -169,7 +169,6 @@ impl Footer<Unhashed> {
         reader: &mut R,
         mut dst: W,
     ) -> Result<Footer<Hashed>> {
-        let mut zip_hasher = blake3::Hasher::new();
         let mut contents_hasher = blake3::Hasher::new();
 
         let mut hash_writer = HashWriter::new(&mut dst);
@@ -323,14 +322,12 @@ impl Footer<Hashed> {
 }
 #[cfg(test)]
 mod tests {
-    use std::fs::{self, File, OpenOptions};
-    use std::io::{Cursor, Seek, Write};
+    use std::fs::{File, OpenOptions};
+    use std::io::{Cursor, Write};
 
-    use encode_macro::Encode;
-    use tempfile::{tempdir, tempfile};
+    use tempfile::tempdir;
 
     use crate::io::atomic_writer::AtommicWriter;
-    use crate::io::readers::IntoReader;
     use crate::items::footer::{Footer, Hashed, Unhashed};
     use crate::small_helpers::decoding::Encode;
 

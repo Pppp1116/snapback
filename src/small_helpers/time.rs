@@ -1,8 +1,6 @@
-use std::fmt::{Display, write};
+use std::fmt::Display;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-#[cfg(test)]
-use bolero::TypeGenerator;
 use chrono::{DateTime, Local};
 use encode_macro::Encode;
 

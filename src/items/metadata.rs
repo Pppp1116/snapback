@@ -29,7 +29,7 @@ impl ItemMetadata {
         }
 
         Ok(Self {
-            path: path.into(),
+            path,
             time,
         })
     }

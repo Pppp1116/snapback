@@ -1,7 +1,4 @@
-use std::convert::AsRef;
-use std::fs::File;
 use std::io::{Read, Seek};
-use std::path::Path;
 
 use crate::small_helpers::error::Result;
 
@@ -32,12 +29,6 @@ impl<const N: usize, R: Read + Seek> BufferIterator<R, N> {
         self.reader.rewind()?;
         Ok(())
     }
-}
-
-pub(crate) trait IntoReader {
-    type Reader;
-
-    fn into_reader(self) -> Result<Self::Reader>;
 }
 
 #[cfg(test)]

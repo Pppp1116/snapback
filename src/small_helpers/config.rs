@@ -1,11 +1,8 @@
 //! this file defines config and some helper methods
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::ErrorKind::NotFound;
 use std::io::{self, Read, Write};
-use std::ops::Deref;
 use std::path::{Path, PathBuf};
-
-use serde::Serialize;
 
 use crate::small_helpers::error::{Result, SnapError};
 
@@ -48,6 +45,7 @@ impl Config<Unitialized> {
             Err(e) if e.kind() == NotFound => OpenOptions::new()
                 .create(true)
                 .read(true)
+                .truncate(true)
                 .write(true)
                 .open(&settings_path),
             Err(e) => Err(e),
@@ -68,7 +66,7 @@ impl Config<Unitialized> {
     }
     pub(crate) fn open() -> Result<Config<Initialized>> {
         let settings_path = get_settings_path()?;
-        Config::open_inner(settings_path, || ask_backup_path())
+        Config::open_inner(settings_path, ask_backup_path)
     }
 }
 
@@ -110,6 +108,7 @@ impl Config<Initialized> {
         let mut file = OpenOptions::new()
             .write(true)
             .create(true)
+            .truncate(true)
             .open(settings_path)?;
         let serialized = toml::to_string_pretty(&self)?;
 
@@ -147,16 +146,13 @@ impl Config<Initialized> {
 }
 
 fn get_settings_path() -> Result<PathBuf> {
-    let home = std::env::home_dir().ok_or(SnapError::Custom("no home detected".into()))?;
+    let home = std::env::home_dir().ok_or(SnapError::Custom("no home detected"))?;
     Ok(home.join(".config").join(APP_NAME))
 }
 
 #[cfg(test)]
 mod tests {
-    use tempfile::tempdir;
-
     use crate::Config;
-    use crate::items::backupper::Backup;
 
     #[test]
     fn config_test() {

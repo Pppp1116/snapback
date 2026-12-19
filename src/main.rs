@@ -2,6 +2,7 @@
 #![feature(os_str_slice)]
 #![feature(random)]
 
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -9,14 +10,14 @@ use clap::Parser;
 use small_helpers::error::Result;
 
 use crate::items::backupper::Backup;
-use crate::small_helpers::config::{Config, Initialized};
+use crate::small_helpers::config::Config;
 use crate::small_helpers::tmp::validate_file_name;
 
 mod io;
 mod items;
 mod small_helpers;
 
-#[derive(Debug, Parser, Clone)]
+#[derive(Debug, Parser)]
 #[command(arg_required_else_help = true)]
 #[command(version, about = "A local backup engine for linux")]
 enum Commands {
@@ -25,14 +26,14 @@ enum Commands {
         to_backup: Option<PathBuf>,
     },
     Restore {
-        name: String,
+        name: OsString,
     },
     Inspect {
-        name: String,
+        name: OsString,
     },
     List,
     Remove {
-        name: String,
+        name: OsString,
     },
     Update {
         path: Option<PathBuf>,
@@ -62,11 +63,11 @@ fn run(commands: &Commands, backup: &Backup) -> Result<()> {
         }
 
         Commands::Restore { name } => {
-            validate_file_name(&name)?;
+            validate_file_name(name)?;
             backup.restore_file(name)?;
         }
         Commands::Inspect { name } => {
-            validate_file_name(&name)?;
+            validate_file_name(name)?;
             backup.inspect(name)?
         }
         Commands::List => {

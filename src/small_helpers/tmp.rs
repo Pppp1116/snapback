@@ -1,11 +1,9 @@
 use std::ffi::OsStr;
-use std::fs::{self, File, OpenOptions};
-use std::hash::Hasher;
-use std::io::{BufWriter, Seek, Write};
+use std::fs::{self, File};
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::random::{Rng, SystemRng};
 
-use blake3::Hash;
 
 use crate::small_helpers::error::SnapError::InvalidFileName;
 use crate::small_helpers::error::{Result, SnapError};
@@ -25,17 +23,18 @@ pub(crate) fn tmp_path(dst: &Path) -> Result<PathBuf> {
     Ok(path)
 }
 
-pub(crate) fn validate_file_name(name: &str) -> Result<()> {
+pub(crate) fn validate_file_name(name: &OsStr) -> Result<()> {
+    let name = name.as_bytes();
     if !name.is_empty()
-        && name != "."
-        && name != ".."
-        && !name.contains('/')
-        && !name.contains('\0')
+        && name != b"."
+        && name != b".."
+        && !name.contains(&b'/')
+        && !name.contains(&0)
         && name.len() <= 255
     {
         return Ok(());
     }
-    return Err(InvalidFileName);
+    Err(InvalidFileName)
 }
 
 pub(crate) const SUFFIX_SIZE: usize = 8;

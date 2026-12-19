@@ -1,11 +1,9 @@
 use std::fs::{self, File, OpenOptions};
-use std::io::Write;
-use std::path::{self, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use encode_macro::Encode;
 
 use crate::io::atomic_writer::AtommicWriter;
-use crate::io::hash_writer::{self, HashWriter};
 use crate::small_helpers::decoding::Encode;
 use crate::small_helpers::error::Result;
 

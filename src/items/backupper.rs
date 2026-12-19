@@ -1,18 +1,17 @@
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::fs::{self, File};
-use std::io::{self, BufRead, BufReader, Read, stdin};
+use std::io::{BufRead, BufReader, Read, stdin};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use blake3::Hash;
 use encode_macro::Encode;
-use rustix::fs::{CWD, RenameFlags, renameat_with};
-use tempfile::{tempdir, tempdir_in};
 
 use crate::io::atomic_writer::{AtommicWriter, Finalize};
 use crate::io::hash_reader::HashReader;
 use crate::items::footer::{Footer, ItemMetadata};
-use crate::items::symlink::{self, Symlink};
+use crate::items::symlink::Symlink;
 use crate::small_helpers::config::{Config, Initialized};
 use crate::small_helpers::decoding::Encode;
 use crate::small_helpers::error::{Result, SnapError};
@@ -199,13 +198,9 @@ impl<'a> Backup<'a> {
     /// In case everything goes well it atomicly replaces directorys
     pub(crate) fn update_folder(&self, src: impl AsRef<Path>) -> Result<()> {
         let src = src.as_ref();
-        let name = src
-            .file_name()
-            .ok_or(SnapError::InvalidFileName)?
-            .to_string_lossy();
+        let name = src.file_name().ok_or(SnapError::InvalidFileName)?;
 
         let dst_path = self.find(name, stdin())?;
-        let parent = dst_path.parent().ok_or(SnapError::InvalidFileName)?;
 
         let mut metadata = self.extract_metadata_from_dir(&dst_path)?;
 
@@ -219,7 +214,7 @@ impl<'a> Backup<'a> {
                     let path = item.path();
                     let relative_path = path.strip_prefix(src)?;
                     let file_type = item.file_type()?;
-                    let dst = dst_path.join(&relative_path);
+                    let dst = dst_path.join(relative_path);
 
                     // returns entry if it exists
                     // WARNING:
@@ -237,7 +232,7 @@ impl<'a> Backup<'a> {
                             }
                             // if symlink missing create new backup
                             else if file_type.is_symlink() {
-                                let symlink = self.backup_symlink_to(&path, &dst)?;
+                                self.backup_symlink_to(&path, &dst)?;
                             }
                             continue;
                         }
@@ -276,12 +271,8 @@ impl<'a> Backup<'a> {
             metadata.save(dst_path)?;
             Ok(())
         };
-        match result() {
-            //atomicly replace hardlink
-            Ok(_) => {}
-
-            //hardlink is auto drop
-            Err(_) => (),
+        if let Err(_err) = result() {
+            //TODO: how handle error
         }
         Ok(())
     }
@@ -298,20 +289,18 @@ impl<'a> Backup<'a> {
     pub(crate) fn backup_folder(&self, path: impl AsRef<Path>) -> Result<()> {
         let path = path.as_ref();
 
-        let folder_name = path
-            .file_name()
-            .ok_or(SnapError::Custom("invalid name".into()))?;
+        let folder_name = path.file_name().ok_or(SnapError::Custom("invalid name"))?;
         let folder_dst = self.path.join(folder_name);
         fs::create_dir_all(&folder_dst)?;
 
         self.backup_folder_to(path, &folder_dst, None)
     }
 
-    pub(crate) fn restore_file(&self, name: impl AsRef<str>) -> Result<()> {
+    pub(crate) fn restore_file(&self, name: impl AsRef<OsStr>) -> Result<()> {
         let name = name.as_ref();
-        validate_file_name(&name)?;
+        validate_file_name(name)?;
 
-        let path = self.find(&name, stdin())?;
+        let path = self.find(name, stdin())?;
         let mut file = File::open(path)?;
 
         Footer::restore(&mut file)?;
@@ -319,7 +308,7 @@ impl<'a> Backup<'a> {
         Ok(())
     }
 
-    pub(crate) fn inspect(&self, name: impl AsRef<str>) -> Result<()> {
+    pub(crate) fn inspect(&self, name: impl AsRef<OsStr>) -> Result<()> {
         let path = self.find(name, stdin())?;
         let mut file = File::open(path)?;
 
@@ -331,7 +320,7 @@ impl<'a> Backup<'a> {
 
     //TODO: this is a tmp fix it doesnt handle recursion betwen dirs + is duplicate
     pub(crate) fn list(&self) -> Result<()> {
-        for file in fs::read_dir(&self.path)? {
+        for file in fs::read_dir(self.path)? {
             let file = file?;
 
             let ftype = match file.file_type() {
@@ -359,7 +348,7 @@ impl<'a> Backup<'a> {
         }
         Ok(())
     }
-    pub(crate) fn delete(&self, name: impl AsRef<str>, input: impl Read) -> Result<()> {
+    pub(crate) fn delete(&self, name: impl AsRef<OsStr>, input: impl Read) -> Result<()> {
         let path = self.find(name, input)?;
 
         if path.symlink_metadata()?.is_dir() {
@@ -370,7 +359,7 @@ impl<'a> Backup<'a> {
 
         Ok(())
     }
-    fn find(&self, name: impl AsRef<str>, input: impl Read) -> Result<PathBuf> {
+    fn find(&self, name: impl AsRef<OsStr>, input: impl Read) -> Result<PathBuf> {
         let mut input = BufReader::new(input);
         let name = name.as_ref();
 
@@ -385,18 +374,18 @@ impl<'a> Backup<'a> {
             }
         }
         if found_list.is_empty() {
-            return Err(SnapError::NoFilesNamed(name.into()));
+            Err(SnapError::NoFilesNamed(name.into()))
         } else if found_list.len() == 1 {
-            return Ok(found_list.swap_remove(0));
+            Ok(found_list.swap_remove(0))
         } else {
             let choosen = loop {
-                println!("\nMultiple files with name {name} were found");
+                println!("\nMultiple files with name {} were found", name.display());
                 println!("\nPlease insert the number associated with the file you want");
 
                 for (i, path) in found_list.iter().enumerate() {
                     let file_name = path
                         .file_name()
-                        .ok_or_else(|| SnapError::Custom("filename error"))?;
+                        .ok_or(SnapError::Custom("filename error"))?;
                     let file_type = path.symlink_metadata()?.file_type();
                     let file_name = file_name.display();
                     let metadata = if file_type.is_file() {
@@ -427,7 +416,7 @@ impl<'a> Backup<'a> {
                 let mut line = String::new();
                 let read = input.read_line(&mut line)?;
                 if read == 0 {
-                    return Err(SnapError::Custom("EOF".into()));
+                    return Err(SnapError::Custom("EOF"));
                 }
                 let Ok(selection) = line.trim().parse::<usize>() else {
                     println!("please insert valid number");
@@ -438,7 +427,7 @@ impl<'a> Backup<'a> {
                     break found_list.swap_remove(selection);
                 }
             };
-            return Ok(choosen);
+            Ok(choosen)
         }
     }
 }
@@ -458,7 +447,7 @@ mod tests {
         };
 
         bolero::check!()
-            .with_type::<String>()
+            .with_type::<OsStr>()
             .cloned()
             .for_each(|name| {
                 match validate_file_name(&name) {

@@ -2,7 +2,7 @@ use std::fs::File;
 use std::io::{Read, Seek};
 use std::path::Path;
 
-use blake3::{Hash, Hasher};
+use blake3::Hash;
 
 use crate::io::readers::BufferIterator;
 use crate::small_helpers::error::Result;
@@ -21,7 +21,7 @@ impl<R: Read + Seek> HashReader<R> {
         let mut hasher = blake3::Hasher::new();
         
         while let Some(data) = iter.next()? {
-            hasher.update(&data);
+            hasher.update(data);
         }
 
         let hash = hasher.finalize();

@@ -1,12 +1,8 @@
-use std::fs::{File, OpenOptions};
-use std::hash::Hasher;
-use std::io::{BufWriter, Seek, Write};
-use std::path::{Path, PathBuf};
-use std::random::{Rng, SystemRng};
+use std::io::{BufWriter, Write};
 
 use blake3::Hash;
 
-use crate::small_helpers::error::{Result, SnapError};
+use crate::small_helpers::error::Result;
 
 pub(crate) trait CryptHasher {
     type Output;
@@ -56,7 +52,7 @@ impl<W: Write, H: CryptHasher> HashWriter<W, H> {
         }
     }
     pub(crate) fn commit(&mut self, data: &impl AsRef<[u8]>) -> Result<()> {
-        self.write_all(&data.as_ref())?;
+        self.write_all(data.as_ref())?;
         Ok(())
     }
     //return the hash and flush the buffer
@@ -77,7 +73,6 @@ impl<W: Write> HashWriter<W, blake3::Hasher> {
 
 #[cfg(test)]
 mod test {
-    use std::hash::Hash;
     use std::io::{Cursor, Write};
 
     use crate::io::hash_writer::HashWriter;
