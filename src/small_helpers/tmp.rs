@@ -9,7 +9,7 @@ use crate::small_helpers::error::SnapError::InvalidFileName;
 use crate::small_helpers::error::{Result, SnapError};
 
 #[inline]
-pub(crate) fn tmp_path(dst: &Path) -> Result<PathBuf> {
+pub(crate) fn tmp_path(dst: &Path) -> Result<(PathBuf, File)> {
     let bytes = random_bytes::<16>();
     let name = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
 
@@ -19,8 +19,8 @@ pub(crate) fn tmp_path(dst: &Path) -> Result<PathBuf> {
         fs::create_dir_all(parent)?;
     }
 
-    File::create_new(&path)?;
-    Ok(path)
+    let file = File::create_new(&path)?;
+    Ok((path, file))
 }
 
 pub(crate) fn validate_file_name(name: &OsStr) -> Result<()> {

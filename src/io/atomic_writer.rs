@@ -1,4 +1,4 @@
-use std::fs::{File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{BufWriter, Seek, Write};
 use std::path::PathBuf;
 
@@ -12,18 +12,19 @@ pub(crate) struct AtommicWriter {
     dst: PathBuf,
     tmp_path: PathBuf,
     tmp: BufWriter<File>,
+    committed: bool,
 }
 
 impl AtommicWriter {
     pub(crate) fn new(dst: impl Into<PathBuf>) -> Result<Self> {
         let dst = dst.into();
-        let path = tmp_path(&dst)?;
-        let tmp_file = OpenOptions::new().write(true).open(&path)?;
+        let (path, tmp_file) = tmp_path(&dst)?;
 
         Ok(Self {
             dst,
             tmp_path: path,
             tmp: BufWriter::new(tmp_file),
+            committed: false,
         })
     }
     pub(crate) fn commit(&mut self, data: &[u8]) -> Result<u64> {
@@ -42,11 +43,20 @@ impl Finalize for AtommicWriter {
         self.tmp.flush()?;
         self.tmp.get_ref().sync_all()?;
 
-        std::fs::rename(&self.tmp_path, &self.dst)?;
+        fs::rename(&self.tmp_path, &self.dst)?;
+        self.committed = true;
 
         File::open(self.dst.parent().ok_or(SnapError::EncodeError)?)?.sync_all()?;
 
         Ok(())
+    }
+}
+
+impl Drop for AtommicWriter {
+    fn drop(&mut self) {
+        if !self.committed {
+            let _ = fs::remove_file(&self.tmp_path);
+        }
     }
 }
 
@@ -129,6 +139,7 @@ mod tests {
         let mut string = String::with_capacity(data.capacity());
         file.read_to_string(&mut string).unwrap();
 
-        assert_eq!(data, string)
+        assert_eq!(data, string);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 }

@@ -503,14 +503,25 @@ mod tests {
 
                 let config = &Config::new_testing(&dst);
                 let backup = Backup::new(config).unwrap();
-                let result = backup.backup_file(&dst);
+                let result = backup.backup_file(&src);
 
+                let archives: Vec<_> = fs::read_dir(&dst)
+                    .unwrap()
+                    .map(|entry| entry.unwrap().path())
+                    .collect();
                 match result {
                     Ok(_) => {
-                        assert!(dst.exists());
+                        assert_eq!(archives.len(), 1);
+                        let file = File::open(&archives[0]).unwrap();
+                        let mut decoder = zstd::stream::read::Decoder::new(file)
+                            .unwrap()
+                            .single_frame();
+                        let mut contents = Vec::new();
+                        decoder.read_to_end(&mut contents).unwrap();
+                        assert_eq!(contents, b"example data");
                     }
                     Err(_) => {
-                        assert!(!dst.exists());
+                        assert!(archives.is_empty());
                     }
                 }
 
