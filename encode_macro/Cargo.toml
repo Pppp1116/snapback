@@ -5,6 +5,7 @@ proc-macro = true
 name = "encode_macro"
 version = "0.1.0"
 edition = "2024"
+license = "MPL-2.0"
 
 [dependencies]
 proc-macro2 = "1.0.107"

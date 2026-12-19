@@ -22,3 +22,7 @@ To update a backup, run `snapback update [path]`. If no path is specified, the c
 
 This project aims to be relatively serious so I can improve my skills.
 
+## License
+
+Snapback and its `encode_macro` crate are licensed under the [Mozilla Public License 2.0](LICENSE).
+

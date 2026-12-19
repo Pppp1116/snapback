@@ -2,6 +2,7 @@
 name = "snapback"
 version = "0.1.0"
 edition = "2024"
+license = "MPL-2.0"
 
 [dependencies]
 blake3 = "1.8.7"
