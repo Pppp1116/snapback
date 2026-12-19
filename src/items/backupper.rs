@@ -89,6 +89,16 @@ impl<'a> Backup<'a> {
         Ok(metadata)
     }
 
+    pub(crate) fn backup_symlink(&self, path: impl AsRef<Path>) -> Result<Symlink> {
+        self.backup_symlink_to(path, self.path)
+    }
+
+    fn backup_symlink_to(&self, src: impl AsRef<Path>, dst: impl AsRef<Path>) -> Result<Symlink> {
+        let sym = Symlink::read(src)?;
+        sym.save(dst)?;
+        Ok(sym)
+    }
+
     fn backup_file_to(
         &self,
         path: impl AsRef<Path>,
@@ -163,8 +173,7 @@ impl<'a> Backup<'a> {
                     //if is symlink process  it to dst
                     //dst is dst_path + relative_path
                     else if file_type.is_symlink() {
-                        let symlink = Symlink::new(&file_path)?;
-                        symlink.save(&dst)?;
+                        let symlink = self.backup_symlink_to(&file_path, &dst)?;
                         manifest.insert(relative_path, Entry::Symlink(symlink));
                     }
                 }
@@ -188,7 +197,7 @@ impl<'a> Backup<'a> {
     /// In case it goes wrong it doesnt apply anything and it gets the directory to its original state.
     /// for that behavior it uses `hardlink`.
     /// In case everything goes well it atomicly replaces directorys
-    fn update_folder(&self, src: impl AsRef<Path>) -> Result<()> {
+    pub(crate) fn update_folder(&self, src: impl AsRef<Path>) -> Result<()> {
         let src = src.as_ref();
         let name = src
             .file_name()
@@ -228,9 +237,7 @@ impl<'a> Backup<'a> {
                             }
                             // if symlink missing create new backup
                             else if file_type.is_symlink() {
-                                let symlink = Symlink::new(path)?;
-
-                                symlink.save(dst)?;
+                                let symlink = self.backup_symlink_to(&path, &dst)?;
                             }
                             continue;
                         }

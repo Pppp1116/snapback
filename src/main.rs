@@ -31,9 +31,12 @@ enum Commands {
         name: String,
     },
     List,
-    Remove{
+    Remove {
         name: String,
-    }
+    },
+    Update {
+        path: Option<PathBuf>,
+    },
 }
 
 fn main() -> Result<()> {
@@ -71,6 +74,22 @@ fn run(commands: &Commands, backup: &Backup) -> Result<()> {
         }
         Commands::Remove { name } => {
             backup.delete(name, std::io::stdin())?;
+        }
+        Commands::Update { path } => {
+            let path = match path {
+                Some(p) => p,
+                None => &std::env::current_dir()?,
+            };
+
+            if path.is_dir() {
+                backup.update_folder(path)?;
+            } else if path.is_file() {
+                backup.backup_file(path)?;
+            } else if path.is_symlink() {
+                backup.backup_symlink(path)?;
+            } else {
+                println!("unsuported file {}", path.display())
+            }
         }
     }
     Ok(())
