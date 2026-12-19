@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::fmt::Display;
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufWriter, ErrorKind, Read, Seek, Write};
@@ -13,7 +14,7 @@ use crate::io::atomic_writer::{AtommicWriter, Finalize};
 use crate::io::hash_writer::HashWriter;
 use crate::io::readers::{BufferIterator, IntoReader};
 use crate::small_helpers::decoding::Encode;
-use crate::small_helpers::error::{Result, SnapEror};
+use crate::small_helpers::error::{Result, SnapError};
 use crate::small_helpers::time::Time;
 use crate::small_helpers::tmp::unique_path;
 
@@ -72,7 +73,7 @@ impl ItemMetadata {
         let path = path.into();
 
         if path.is_empty() {
-            return Err(SnapEror::EmptyPath);
+            return Err(SnapError::EmptyPath);
         }
 
         Ok(Self {
@@ -80,9 +81,25 @@ impl ItemMetadata {
             time,
         })
     }
+    pub(crate) fn update_time(&mut self) -> Result<()> {
+        let time = Time::new()?;
+        self.time = time;
+        Ok(())
+    }
 
+    const DIR_METADATA_NAME: &'static str = "metadata";
+    //automatically appends their metadata name identifier if needed.
+    //This is due to possible backwards compatibility, although I think it could just append because every caller...
+    //Actually I don't remember a color that, hands it out, but let's skip this for now.
     pub(crate) fn save(&self, dst: impl AsRef<Path>) -> Result<()> {
-        let mut file = AtommicWriter::new(dst.as_ref())?;
+        let dst = dst.as_ref();
+
+        let dst = if dst.file_name() == Some(OsStr::new(Self::DIR_METADATA_NAME)) {
+            dst.to_path_buf()
+        } else {
+            dst.join(Self::DIR_METADATA_NAME)
+        };
+        let mut file = AtommicWriter::new(dst)?;
         self.encode(&mut file)?;
         file.finalize()
     }
@@ -90,8 +107,17 @@ impl ItemMetadata {
         let mut file = File::open(path.as_ref())?;
 
         let metadata = ItemMetadata::decode(&mut file)?;
-        
+
         Ok(metadata)
+    }
+    pub(crate) fn append_metadata_if_needed(path: impl Into<PathBuf>) -> PathBuf {
+        let path = path.into();
+        let path = if !path.ends_with(Self::DIR_METADATA_NAME) {
+            path.join(Self::DIR_METADATA_NAME)
+        } else {
+            path
+        };
+        path
     }
 }
 
@@ -217,7 +243,7 @@ impl Footer<Hashed> {
         let my_hash = owned_my_hash.as_slice();
 
         if my_hash != hash {
-            return Err(SnapEror::CorruptedFile("possible forged offset".into()));
+            return Err(SnapError::CorruptedFile("possible forged offset".into()));
         }
 
         let offset = u64::from_le_bytes(offset);
@@ -256,7 +282,7 @@ impl Footer<Hashed> {
         let comp_hash = comp_hash.finalize();
 
         if *comp_hash.as_bytes() != self.hash.zip_hash {
-            return Err(SnapEror::CorruptedFile(
+            return Err(SnapError::CorruptedFile(
                 "file zipped contents potentially currupted".into(),
             ));
         }
@@ -277,7 +303,7 @@ impl Footer<Hashed> {
         {
             Ok(f) => f,
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {
-                return Err(SnapEror::DestinationAlreadyExists(footer.metadata.path));
+                return Err(SnapError::DestinationAlreadyExists(footer.metadata.path));
             }
             Err(e) => return Err(e.into()),
         };

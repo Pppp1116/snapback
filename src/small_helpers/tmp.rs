@@ -7,8 +7,8 @@ use std::random::{Rng, SystemRng};
 
 use blake3::Hash;
 
-use crate::small_helpers::error::SnapEror::InvalidFileName;
-use crate::small_helpers::error::{Result, SnapEror};
+use crate::small_helpers::error::SnapError::InvalidFileName;
+use crate::small_helpers::error::{Result, SnapError};
 
 #[inline]
 pub(crate) fn tmp_path(dst: &Path) -> Result<PathBuf> {
@@ -35,7 +35,7 @@ pub(crate) fn validate_file_name(name: &str) -> Result<()> {
     {
         return Ok(());
     }
-    return Err(InvalidFileName(name.into()));
+    return Err(InvalidFileName);
 }
 
 pub(crate) const SUFFIX_SIZE: usize = 8;
@@ -47,7 +47,10 @@ pub(crate) fn unique_path(path: impl AsRef<Path>) -> Result<PathBuf> {
 
     let suffix = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
 
-    let mut name = path.file_name().ok_or(SnapEror::EmptyPath)?.to_os_string();
+    let mut name = path
+        .file_name()
+        .ok_or(SnapError::InvalidFileName)?
+        .to_os_string();
 
     name.push("-");
     name.push(suffix);

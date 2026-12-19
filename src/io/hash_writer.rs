@@ -6,7 +6,7 @@ use std::random::{Rng, SystemRng};
 
 use blake3::Hash;
 
-use crate::small_helpers::error::{Result, SnapEror};
+use crate::small_helpers::error::{Result, SnapError};
 
 pub(crate) trait CryptHasher {
     type Output;

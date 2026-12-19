@@ -5,17 +5,21 @@ use std::path::{PathBuf, StripPrefixError};
 use std::string::FromUtf8Error;
 use std::time::SystemTimeError;
 
+use rustix::io::Errno;
+
+//This enum defines all the errors, produced by the program at any point.
 #[derive(thiserror::Error)]
-pub(crate) enum SnapEror {
+pub(crate) enum SnapError {
+    #[error("errno error: {0}")]
+    Rustix(#[from] Errno),
     #[error("Expected a folder")]
     ExpectedFolder,
     #[error("invalid text len: {0}")]
     InvalidTextLen(u64),
     #[error("TomlDeserializer: {0}")]
     TomlDeserializer(#[from] toml::de::Error),
-
     #[error(transparent)]
-    StripPrefix(#[from]StripPrefixError),
+    StripPrefix(#[from] StripPrefixError),
     #[error("there were no files named {0}")]
     NoFilesNamed(String),
     #[error("TomlSerializer")]
@@ -41,17 +45,17 @@ pub(crate) enum SnapEror {
     EncodeError,
     #[error("empty file path found")]
     EmptyPath,
-    #[error("invalid file name: {0}")]
-    InvalidFileName(String),
+    #[error("invalid file name")]
+    InvalidFileName,
     #[error("destination already exists: 0")]
     DestinationAlreadyExists(PathBuf),
     #[error(transparent)]
     IntParseError(#[from] ParseIntError),
 }
 
-pub(crate) type Result<T> = std::result::Result<T, SnapEror>;
+pub(crate) type Result<T> = std::result::Result<T, SnapError>;
 
-impl std::fmt::Debug for SnapEror {
+impl std::fmt::Debug for SnapError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         std::fmt::Display::fmt(self, f)
     }

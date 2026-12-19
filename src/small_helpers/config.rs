@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use crate::small_helpers::error::{Result, SnapEror};
+use crate::small_helpers::error::{Result, SnapError};
 
 pub(crate) trait ConfigState {
     type path;
@@ -147,7 +147,7 @@ impl Config<Initialized> {
 }
 
 fn get_settings_path() -> Result<PathBuf> {
-    let home = std::env::home_dir().ok_or(SnapEror::Custom("no home detected".into()))?;
+    let home = std::env::home_dir().ok_or(SnapError::Custom("no home detected".into()))?;
     Ok(home.join(".config").join(APP_NAME))
 }
 

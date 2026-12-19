@@ -6,7 +6,7 @@ use std::random::{Rng, SystemRng};
 
 use blake3::Hash;
 
-use crate::small_helpers::error::{Result, SnapEror};
+use crate::small_helpers::error::{Result, SnapError};
 use crate::small_helpers::tmp::tmp_path;
 
 #[must_use = "its important to get errors so the writes are safe"]
@@ -48,7 +48,7 @@ impl Finalize for AtommicWriter {
 
         std::fs::rename(&self.tmp_path, &self.dst)?;
 
-        File::open(self.dst.parent().ok_or(SnapEror::EncodeError)?)?.sync_all()?;
+        File::open(self.dst.parent().ok_or(SnapError::EncodeError)?)?.sync_all()?;
 
         Ok(())
     }

@@ -1,14 +1,13 @@
 use std::collections::HashMap;
 use std::convert::AsRef;
 use std::ffi::{OsStr, OsString};
-use std::hash::Hash;
 use std::io::{Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 
 use blake3::{Hash, OUT_LEN};
 
-use crate::small_helpers::error::{Result, SnapEror};
+use crate::small_helpers::error::{Result, SnapError};
 
 pub(crate) trait Encode {
     const ENCODE_SIZE: Option<usize>;
@@ -33,7 +32,7 @@ fn decode_text<R: Read>(reader: &mut R) -> Result<Box<[u8]>> {
     let len = u64::from_le_bytes(b);
 
     if len > MAX_TEST_SIZE {
-        return Err(SnapEror::InvalidTextLen(len));
+        return Err(SnapError::InvalidTextLen(len));
     }
 
     let mut contents = vec![0u8; len as usize];
@@ -116,7 +115,7 @@ impl<const T: usize> Encode for [u8; T] {
         Ok(buf)
     }
 }
-impl<K: Encode + Eq + Hash, V: Encode> Encode for HashMap<K, V> {
+impl<K: Encode + Eq + std::hash::Hash, V: Encode> Encode for HashMap<K, V> {
     const ENCODE_SIZE: Option<usize> = None;
 
     fn encode<W: std::io::Write>(&self, writter: &mut W) -> Result<()> {
@@ -142,7 +141,7 @@ impl<K: Encode + Eq + Hash, V: Encode> Encode for HashMap<K, V> {
         let mut hasmap = HashMap::new();
 
         if num > MAX_TEST_SIZE {
-            return Err(SnapEror::InvalidTextLen(num));
+            return Err(SnapError::InvalidTextLen(num));
         }
 
         for _ in 0..num {

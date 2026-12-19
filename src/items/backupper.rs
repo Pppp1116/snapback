@@ -15,7 +15,7 @@ use crate::items::footer::{Footer, ItemMetadata};
 use crate::items::symlink::{self, Symlink};
 use crate::small_helpers::config::{Config, Initialized};
 use crate::small_helpers::decoding::Encode;
-use crate::small_helpers::error::{Result, SnapEror};
+use crate::small_helpers::error::{Result, SnapError};
 use crate::small_helpers::tmp::{Strip, validate_file_name};
 
 #[derive(Encode)]
@@ -25,7 +25,6 @@ enum Entry {
     Symlink(Symlink),
 }
 
-pub(crate) const DIR_METADATA_NAME: &'static str = "metadata";
 struct Manifest {
     hashmap: HashMap<PathBuf, Entry>,
 }
@@ -81,12 +80,15 @@ impl<'a> Backup<'a> {
     }
 
     pub(crate) fn extract_metadata_from_dir(&self, path: impl AsRef<Path>) -> Result<ItemMetadata> {
-        let path = path.as_ref().join(DIR_METADATA_NAME);
+        let path = path.as_ref();
+
+        let path = ItemMetadata::append_metadata_if_needed(path);
 
         let metadata = ItemMetadata::read(path)?;
 
         Ok(metadata)
     }
+
     fn backup_file_to(
         &self,
         path: impl AsRef<Path>,
@@ -102,7 +104,7 @@ impl<'a> Backup<'a> {
             println!(
                 "{} was saved",
                 path.file_name()
-                    .ok_or(SnapEror::Custom("no name".into()))?
+                    .ok_or(SnapError::InvalidFileName)?
                     .display()
             );
             Ok(hash)
@@ -135,7 +137,7 @@ impl<'a> Backup<'a> {
         let mut result = || -> Result<()> {
             // metadata is inside closure so cleanup affects it if it errors
             let metadata = ItemMetadata::new(path.as_ref())?;
-            metadata.save(dst_path.join(DIR_METADATA_NAME))?;
+            metadata.save(dst_path)?;
             let mut stack: Vec<PathBuf> = vec![src.into()];
 
             while let Some(path) = stack.pop() {
@@ -161,13 +163,13 @@ impl<'a> Backup<'a> {
                     //if is symlink process  it to dst
                     //dst is dst_path + relative_path
                     else if file_type.is_symlink() {
-                        let symlink = Symlink::new(file_path)?;
+                        let symlink = Symlink::new(&file_path)?;
                         symlink.save(&dst)?;
                         manifest.insert(relative_path, Entry::Symlink(symlink));
                     }
                 }
             }
-            manifest.save(dst_path);
+            manifest.save(dst_path)?;
             Ok(())
         };
 
@@ -188,23 +190,18 @@ impl<'a> Backup<'a> {
     /// In case everything goes well it atomicly replaces directorys
     fn update_folder(&self, src: impl AsRef<Path>) -> Result<()> {
         let src = src.as_ref();
-        let metadata = self.extract_metadata_from_dir(src)?;
         let name = src
             .file_name()
-            .ok_or_else(|| SnapEror::InvalidFileName("".into()))?
+            .ok_or(SnapError::InvalidFileName)?
             .to_string_lossy();
 
         let dst_path = self.find(name, stdin())?;
-        let parent = dst_path
-            .parent()
-            .ok_or(|| SnapEror::Custom("parent error".into()))?;
+        let parent = dst_path.parent().ok_or(SnapError::InvalidFileName)?;
 
-        //start a hardlink in case of failiure
-        let temdir = tempdir_in(parent)?;
-        fs::hard_link(dst_path, temdir.path())?;
+        let mut metadata = self.extract_metadata_from_dir(&dst_path)?;
 
         let result = || -> Result<()> {
-            let manifest = Manifest::from(dst_path)?;
+            let mut manifest = Manifest::from(&dst_path)?;
             let mut stack = vec![src.to_owned()];
 
             while let Some(path) = stack.pop() {
@@ -213,7 +210,7 @@ impl<'a> Backup<'a> {
                     let path = item.path();
                     let relative_path = path.strip_prefix(src)?;
                     let file_type = item.file_type()?;
-                    let dst = dst_path.join(relative_path);
+                    let dst = dst_path.join(&relative_path);
 
                     // returns entry if it exists
                     // WARNING:
@@ -238,39 +235,44 @@ impl<'a> Backup<'a> {
                             continue;
                         }
                     };
-                    match *entry {
+                    match &entry {
                         Entry::File(hash) => {
-                            let current_hash = HashReader::new_from_path(path)?.read_all()?;
+                            let current_hash = HashReader::new_from_path(&path)?.read_all()?;
                             //updsate file
-                            if hash != current_hash {
-                                self.backup_file_to(path, dst)?;
+                            if *hash != current_hash {
+                                let hash = self.backup_file_to(&path, dst)?;
+                                manifest.insert(relative_path, Entry::File(hash));
                             }
                         }
                         Entry::Folder => {
                             if !path.exists() {
-                                fs::create_dir(path)?;
+                                fs::create_dir(&path)?;
+                                manifest.insert(relative_path, Entry::Folder);
                             }
                             stack.push(path);
                         }
                         Entry::Symlink(before) => {
                             //backup symlinkk
-                            let symlink_current = Symlink::read(path)?;
+                            let symlink_current = Symlink::read(&path)?;
 
                             //if the current backed up symlink differs from the current overwrite it
-                            if symlink_current != before {
-                                symlink_current.save(dst);
+                            if symlink_current != *before {
+                                symlink_current.save(&dst)?;
+                                manifest.insert(relative_path, Entry::Symlink(symlink_current));
                             }
                         }
                     }
                 }
             }
+            manifest.save(&dst_path)?;
+            metadata.update_time()?;
+            metadata.save(dst_path)?;
             Ok(())
         };
         match result() {
             //atomicly replace hardlink
-            Ok(_) => {
-                renameat_with(CWD, temdir.path(), CWD, dst_path, RenameFlags::EXCHANGE)?;
-            }
+            Ok(_) => {}
+
             //hardlink is auto drop
             Err(_) => (),
         }
@@ -291,7 +293,7 @@ impl<'a> Backup<'a> {
 
         let folder_name = path
             .file_name()
-            .ok_or(SnapEror::Custom("invalid name".into()))?;
+            .ok_or(SnapError::Custom("invalid name".into()))?;
         let folder_dst = self.path.join(folder_name);
         fs::create_dir_all(&folder_dst)?;
 
@@ -376,7 +378,7 @@ impl<'a> Backup<'a> {
             }
         }
         if found_list.is_empty() {
-            return Err(SnapEror::NoFilesNamed(name.into()));
+            return Err(SnapError::NoFilesNamed(name.into()));
         } else if found_list.len() == 1 {
             return Ok(found_list.swap_remove(0));
         } else {
@@ -387,13 +389,13 @@ impl<'a> Backup<'a> {
                 for (i, path) in found_list.iter().enumerate() {
                     let file_name = path
                         .file_name()
-                        .ok_or_else(|| SnapEror::Custom("filename error"))?;
+                        .ok_or_else(|| SnapError::Custom("filename error"))?;
                     let file_type = path.symlink_metadata()?.file_type();
                     let file_name = file_name.display();
                     let metadata = if file_type.is_file() {
                         println!("{i}) file: {file_name}");
                         File::open(path)
-                            .map_err(SnapEror::from)
+                            .map_err(SnapError::from)
                             .and_then(|mut file| Footer::read_footer(&mut file))
                             .map(|(footer, _)| println!("{}", footer.metadata()))
                     } else if file_type.is_dir() {
@@ -418,7 +420,7 @@ impl<'a> Backup<'a> {
                 let mut line = String::new();
                 let read = input.read_line(&mut line)?;
                 if read == 0 {
-                    return Err(SnapEror::Custom("EOF".into()));
+                    return Err(SnapError::Custom("EOF".into()));
                 }
                 let Ok(selection) = line.trim().parse::<usize>() else {
                     println!("please insert valid number");
@@ -436,8 +438,6 @@ impl<'a> Backup<'a> {
 
 #[cfg(test)]
 mod tests {
-    use std::io::stdin;
-
     use bolero::hash::HashSet;
     use tempfile::tempdir;
 
@@ -519,7 +519,7 @@ mod tests {
         bolero::check!()
             .with_type::<Vec<u8>>()
             .cloned()
-            .for_each(|(contents_1)| {
+            .for_each(|contents_1| {
                 let dir = tempfile::tempdir().unwrap();
 
                 let src = dir.path().join("source");
@@ -622,5 +622,68 @@ mod tests {
             .unwrap();
 
         println!("{:#?}", report.traces);
+    }
+    #[test]
+    fn backup_dir_update() {
+        let backup_dir = tempdir().unwrap();
+        let dir = tempdir().unwrap();
+        let src = dir.path();
+        let dst = backup_dir.path().join(src.file_name().unwrap());
+
+        let files = ["potato", "is/read dead", "ends/hippos"];
+        let original = b"original contents";
+        for name in files {
+            let path = src.join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, original).unwrap();
+        }
+
+        let config = Config::new_testing(backup_dir.path());
+        let backup = Backup::new(&config).unwrap();
+        backup.backup_folder(src).unwrap();
+
+        let unchanged_dir = dst.join("ends/hippos");
+        let archives: Vec<_> = fs::read_dir(&unchanged_dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        assert_eq!(archives.len(), 1);
+        let unchanged_archive = &archives[0];
+        let unchanged_contents = fs::read(unchanged_archive).unwrap();
+
+        let changes = [
+            ("potato", b"updated root file".as_slice()),
+            ("is/read dead", b"updated nested file".as_slice()),
+        ];
+        for (name, contents) in changes {
+            fs::write(src.join(name), contents).unwrap();
+        }
+
+        backup.update_folder(src).unwrap();
+
+        let manifest = Manifest::from(&dst).unwrap();
+        for (name, contents) in changes {
+            assert!(
+                matches!(
+                    manifest.get(name),
+                    Some(Entry::File(hash)) if *hash == blake3::hash(contents)
+                ),
+                "manifest has an incorrect hash for {name}"
+            );
+
+            let found = fs::read_dir(dst.join(name)).unwrap().any(|entry| {
+                let mut file = File::open(entry.unwrap().path()).unwrap();
+                let (_, offset) = Footer::read_footer(&mut file).unwrap();
+                zstd::stream::decode_all(file.take(offset)).unwrap() == contents
+            });
+            assert!(found, "updated contents missing from backup for {name}");
+        }
+
+        assert!(matches!(
+            manifest.get("ends/hippos"),
+            Some(Entry::File(hash)) if *hash == blake3::hash(original)
+        ));
+        assert_eq!(fs::read_dir(&unchanged_dir).unwrap().count(), 1);
+        assert_eq!(fs::read(unchanged_archive).unwrap(), unchanged_contents);
     }
 }

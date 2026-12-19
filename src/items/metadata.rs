@@ -7,7 +7,7 @@ use bolero::generator::*;
 use encode_macro::Encode;
 
 use crate::small_helpers::decoding::Encode;
-use crate::small_helpers::error::{Result, SnapEror};
+use crate::small_helpers::error::{Result, SnapError};
 use crate::small_helpers::time::Time;
 
 //Metadata related to an File
@@ -25,7 +25,7 @@ impl ItemMetadata {
         let path = path.into();
 
         if path.is_empty() {
-            return Err(SnapEror::EmptyPath);
+            return Err(SnapError::EmptyPath);
         }
 
         Ok(Self {
