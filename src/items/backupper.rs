@@ -286,7 +286,7 @@ impl<'a> Backup<'a> {
 
         let folder_name = path.file_name().ok_or(SnapError::Custom("invalid name"))?;
         let folder_dst = self.path.join(folder_name);
-        fs::create_dir_all(&folder_dst)?;
+        fs::create_dir(&folder_dst)?;
 
         self.backup_folder_to(path, &folder_dst, None)
     }
