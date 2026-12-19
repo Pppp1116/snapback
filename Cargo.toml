@@ -21,14 +21,13 @@ toml = "1.2.3"
 zstd = "0.14.4"
 
 [dev-dependencies]
-bolero = "0.13.7"
+bolero = "=0.13.4"
+# Bolero 0.13.5's derive crate pins indexmap to a version incompatible with toml.
+bolero-generator-derive = "=0.13.4"
 color-backtrace = "0.7.4"
 faine = "0.2.1"
 rand = "0.10.5"
 tempfile = "3.27.0"
-
-[patch.crates-io]
-bolero-generator-derive = { git = "https://github.com/camshaft/bolero.git", rev = "968b6b3" }
 
 [profile.fuzz]
 inherits = "dev"
@@ -45,3 +44,8 @@ debug = 2
 opt-level = 0
 strip = "none"
 split-debuginfo = "off"
+
+# The profile that 'dist' will build with
+[profile.dist]
+inherits = "release"
+lto = "thin"

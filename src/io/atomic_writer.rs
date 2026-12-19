@@ -70,7 +70,7 @@ pub(crate) trait Finalize {
 
 /// some traits for tests
 #[cfg(test)]
-impl Finalize for &mut Cursor<Vec<u8>> {
+impl Finalize for &mut std::io::Cursor<Vec<u8>> {
     fn finalize(self) -> Result<()> {
         Ok(())
     }

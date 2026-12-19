@@ -434,7 +434,7 @@ impl<'a> Backup<'a> {
 
 #[cfg(test)]
 mod tests {
-    use bolero::hash::HashSet;
+    use std::collections::HashSet;
     use tempfile::tempdir;
 
     use super::*;
@@ -447,17 +447,18 @@ mod tests {
         };
 
         bolero::check!()
-            .with_type::<OsStr>()
+            .with_type::<Vec<u8>>()
             .cloned()
-            .for_each(|name| {
-                match validate_file_name(&name) {
+            .for_each(|bytes| {
+                let name = OsStr::from_bytes(&bytes);
+                match validate_file_name(name) {
                     Ok(_) => (),
                     Err(_) => return,
                 };
-                let file_path = tmpdir.path().join(&name);
+                let file_path = tmpdir.path().join(name);
                 File::create(&file_path).unwrap();
 
-                let path = backup.find(name, io::stdin()).unwrap();
+                let path = backup.find(name, &b""[..]).unwrap();
 
                 assert_eq!(path, file_path);
                 fs::remove_file(path).unwrap();

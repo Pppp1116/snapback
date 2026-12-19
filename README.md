@@ -24,5 +24,5 @@ This project aims to be relatively serious so I can improve my skills.
 
 ## License
 
-Snapback and its `encode_macro` crate are licensed under the [Mozilla Public License 2.0](LICENSE).
+Snapback is licensed under the [Mozilla Public License 2.0](LICENSE). The `encode_macro` crate is licensed under the [MIT License](encode_macro/LICENSE).
 
