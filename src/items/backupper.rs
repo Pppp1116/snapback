@@ -103,7 +103,7 @@ impl<'a> Backup<'a> {
         path: impl AsRef<Path>,
         dst: impl AsRef<Path>,
     ) -> Result<blake3::Hash> {
-        let resullt = || -> Result<Hash> {
+        let result = || -> Result<Hash> {
             let path = path.as_ref();
             let dst = dst.as_ref();
 
@@ -118,15 +118,7 @@ impl<'a> Backup<'a> {
             );
             Ok(hash)
         };
-
-        match resullt() {
-            Ok(hash) => Ok(hash),
-            Err(e) => {
-                eprintln!("failiure in critical path, aborting");
-                self.cleanup(path)?;
-                Err(e)
-            }
-        }
+        result()
     }
     fn backup_folder_to(
         &self,
