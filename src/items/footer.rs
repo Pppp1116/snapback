@@ -87,7 +87,7 @@ impl ItemMetadata {
         Ok(())
     }
 
-    const DIR_METADATA_NAME: &'static str = "metadata";
+    const DIR_METADATA_NAME: &'static str = ".snapback_hidden_dir_metadata";
     //automatically appends their metadata name identifier if needed.
     //This is due to possible backwards compatibility, although I think it could just append because every caller...
     //Actually I don't remember a color that, hands it out, but let's skip this for now.
