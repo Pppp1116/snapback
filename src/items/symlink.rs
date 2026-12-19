@@ -16,28 +16,24 @@ pub(crate) struct Symlink {
 }
 
 impl Symlink {
+    ///used to create [`Symlink`] from a normal fs::symlink
     pub(crate) fn new(path: impl Into<PathBuf>) -> Result<Self> {
         let path = path.into();
         let link = fs::read_link(&path)?;
 
         Ok(Self { link, path })
     }
+    //used to save [`Symlink`] to a file
+    // it is atomic
     pub(crate) fn save(&self, path: impl AsRef<Path>) -> Result<()> {
         let mut writer = AtommicWriter::new(path.as_ref())?;
         self.encode(&mut writer)
     }
 
+    ///used to read from already existing but saved [`Symlink`]
     pub(crate) fn read(path: impl AsRef<Path>) -> Result<Self> {
         let mut file = File::open(path.as_ref())?;
         Symlink::decode(&mut file)
-    }
-    fn restore(path: impl AsRef<Path>) -> Result<()> {
-        let symlink = Symlink::read(path)?;
-        let mut dst = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&symlink.path)?;
-        symlink.encode(&mut dst)
     }
     pub(crate) fn link(&self) -> &Path {
         &self.link

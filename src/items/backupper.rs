@@ -93,7 +93,7 @@ impl<'a> Backup<'a> {
     }
 
     fn backup_symlink_to(&self, src: impl AsRef<Path>, dst: impl AsRef<Path>) -> Result<Symlink> {
-        let sym = Symlink::read(src)?;
+        let sym = Symlink::new(src.as_ref())?;
         sym.save(dst)?;
         Ok(sym)
     }
@@ -255,7 +255,7 @@ impl<'a> Backup<'a> {
                         }
                         Entry::Symlink(before) => {
                             //backup symlinkk
-                            let symlink_current = Symlink::read(&path)?;
+                            let symlink_current = Symlink::new(&path)?;
 
                             //if the current backed up symlink differs from the current overwrite it
                             if symlink_current != *before {
