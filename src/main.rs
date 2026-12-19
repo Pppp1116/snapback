@@ -6,16 +6,24 @@ use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use clap::Parser;
+use clap::{Parser, Subcommand};
 use small_helpers::error::Result;
 
 use crate::items::backupper::Backup;
-use crate::small_helpers::config::Config;
+use crate::small_helpers::config::{Config, Initialized};
 use crate::small_helpers::tmp::validate_file_name;
 
 mod io;
 mod items;
 mod small_helpers;
+
+#[derive(Debug, Clone, Subcommand)]
+enum ConfigCommand {
+    #[command(alias = "dir")]
+    ShowDir,
+    #[command(alias = "set")]
+    SetPath { path: PathBuf },
+}
 
 #[derive(Debug, Parser)]
 #[command(arg_required_else_help = true)]
@@ -38,17 +46,22 @@ enum Commands {
     Update {
         path: Option<PathBuf>,
     },
+    Config {
+        #[command(subcommand)]
+        inst: ConfigCommand,
+    },
 }
 
 fn main() -> Result<()> {
     let commands = Commands::parse();
     let config = Config::open()?;
     let backup = Backup::new(&config)?;
-    run(&commands, &backup)
+    //this clone is safe since this is a CI tool and u cant do 2 commands for the same run
+    run(&commands, &backup, config.clone())
 }
 
 #[inline]
-fn run(commands: &Commands, backup: &Backup) -> Result<()> {
+fn run(commands: &Commands, backup: &Backup, mut config: Config<Initialized>) -> Result<()> {
     match commands {
         Commands::New { to_backup } => {
             let to_backup = to_backup.as_deref().unwrap_or(Path::new("."));
@@ -92,6 +105,15 @@ fn run(commands: &Commands, backup: &Backup) -> Result<()> {
                 println!("unsuported file {}", path.display())
             }
         }
+        Commands::Config { inst } => match inst {
+            ConfigCommand::SetPath { path } => {
+                config.set_backup_path_to(path)?;
+            }
+            ConfigCommand::ShowDir => {
+                let path = config.backup_path()?;
+                println!("config path is: {}", path.display())
+            }
+        },
     }
     Ok(())
 }

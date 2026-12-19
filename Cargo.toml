@@ -1,6 +1,6 @@
 [package]
 name = "snapback"
-version = "0.2.2"
+version = "0.2.3"
 edition = "2024"
 license = "MPL-2.0"
 description = "A command line tool to safely backup your files"
@@ -34,6 +34,9 @@ inherits = "dev"
 opt-level = 3
 codegen-units = 1
 
+[profile.release]
+strip = "symbols"
+
 [profile.test]
 debug = 2
 opt-level = 0
@@ -51,3 +54,4 @@ inherits = "release"
 opt-level = 3
 lto = "fat"
 codegen-units = 1
+strip = "symbols"

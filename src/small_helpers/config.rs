@@ -72,10 +72,20 @@ impl Config<Unitialized> {
 
 impl Config<Initialized> {
     pub(crate) fn backup_path(&self) -> Result<&Path> {
-        fs::create_dir_all(&self.backup_path)?;
+        if !self.backup_path.exists() {
+            fs::create_dir_all(&self.backup_path)?;
+        }
         Ok(&self.backup_path)
     }
+    // Auto saves config
     pub(crate) fn set_backup_path_to(&mut self, path: impl AsRef<Path>) -> Result<()> {
+        let path = path.as_ref();
+
+        if !path.is_dir() {
+            let file_type = path.metadata()?.file_type();
+            return Err(SnapError::ExpectedFolder(file_type));
+        }
+
         let settings_path = get_settings_path()?;
         self.set_backup_path_to_inner(path, settings_path)
     }

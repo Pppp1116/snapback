@@ -1,5 +1,6 @@
 use std::array::TryFromSliceError;
 use std::ffi::OsString;
+use std::fs::FileType;
 use std::num::{ParseIntError, TryFromIntError};
 use std::path::{PathBuf, StripPrefixError};
 use std::string::FromUtf8Error;
@@ -12,8 +13,8 @@ use rustix::io::Errno;
 pub(crate) enum SnapError {
     #[error("errno error: {0}")]
     Rustix(#[from] Errno),
-    #[error("Expected a folder")]
-    ExpectedFolder,
+    #[error("Expected a folder but found: {0:?}")]
+    ExpectedFolder(FileType),
     #[error("invalid text len: {0}")]
     InvalidTextLen(u64),
     #[error("TomlDeserializer: {0}")]

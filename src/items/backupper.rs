@@ -310,11 +310,23 @@ impl<'a> Backup<'a> {
 
     pub(crate) fn inspect(&self, name: impl AsRef<OsStr>) -> Result<()> {
         let path = self.find(name, stdin())?;
-        let mut file = File::open(path)?;
 
-        let (footer, _) = Footer::read_footer(&mut file)?;
+        if path.is_file() {
+            let mut file = File::open(path)?;
 
-        println!("{}", footer.metadata());
+            let (footer, _) = Footer::read_footer(&mut file)?;
+
+            println!("{}", footer.metadata());
+        } else if path.is_dir() {
+            let metadata = self.extract_metadata_from_dir(&path)?;
+            println!("{}", metadata);
+        }else if path.is_symlink(){
+            let symlink = Symlink::read(&path)?;
+            let link = symlink.link();
+
+            println!("symlink with link: {}",link.display());
+        }
+
         Ok(())
     }
 
@@ -383,6 +395,7 @@ impl<'a> Backup<'a> {
                 println!("\nPlease insert the number associated with the file you want");
 
                 for (i, path) in found_list.iter().enumerate() {
+                    println!();
                     let file_name = path
                         .file_name()
                         .ok_or(SnapError::Custom("filename error"))?;
@@ -435,6 +448,7 @@ impl<'a> Backup<'a> {
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
+
     use tempfile::tempdir;
 
     use super::*;
