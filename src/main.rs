@@ -77,9 +77,13 @@ fn run(commands: &Commands, backup: &Backup, mut config: Config<Initialized>) ->
 
             if file_type.is_dir() {
                 backup.backup_folder(&to_backup)?;
+            } else if file_type.is_file() {
+                backup.backup_file(&to_backup)?;
+            } else if file_type.is_symlink() {
+                backup.backup_symlink(&to_backup)?;
+            } else {
+                println!("unsuported file {}", to_backup.display());
             }
-
-            backup.backup_file(&to_backup)?;
         }
 
         Commands::Restore { name } => {
