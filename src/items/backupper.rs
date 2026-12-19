@@ -280,8 +280,11 @@ impl<'a> Backup<'a> {
     #[inline]
     fn cleanup(&self, path: impl AsRef<Path>) -> Result<()> {
         let path = path.as_ref();
-        if path.starts_with(self.path) {
-            fs::remove_dir_all(path)?;
+
+        if path.is_dir() {
+            fs::remove_dir_all(&path)?;
+        } else {
+            fs::remove_file(&path)?;
         }
         Ok(())
     }
@@ -320,11 +323,11 @@ impl<'a> Backup<'a> {
         } else if path.is_dir() {
             let metadata = self.extract_metadata_from_dir(&path)?;
             println!("{}", metadata);
-        }else if path.is_symlink(){
+        } else if path.is_symlink() {
             let symlink = Symlink::read(&path)?;
             let link = symlink.link();
 
-            println!("symlink with link: {}",link.display());
+            println!("symlink with link: {}", link.display());
         }
 
         Ok(())
