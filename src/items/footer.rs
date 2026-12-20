@@ -13,6 +13,7 @@ use encode_macro::Encode;
 use crate::io::atomic_writer::{AtommicWriter, Finalize};
 use crate::io::hash_writer::HashWriter;
 use crate::io::readers::BufferIterator;
+use crate::small_helpers::config::{MAX_COMPRESSION_LEVEL, MIN_COMPRESSION_LEVEL};
 use crate::small_helpers::decoding::Encode;
 use crate::small_helpers::error::{Result, SnapError};
 use crate::small_helpers::time::Time;
@@ -168,13 +169,15 @@ impl Footer<Unhashed> {
         &self,
         reader: &mut R,
         mut dst: W,
+        level: i32,
     ) -> Result<Footer<Hashed>> {
         let mut contents_hasher = blake3::Hasher::new();
 
         let mut hash_writer = HashWriter::new(&mut dst);
         let mut iter = BufferIterator::<_>::new(reader)?;
 
-        let mut encoder = zstd::stream::write::Encoder::new(&mut hash_writer, 20)?;
+        let level = level.clamp(MIN_COMPRESSION_LEVEL, MAX_COMPRESSION_LEVEL);
+        let mut encoder = zstd::stream::write::Encoder::new(&mut hash_writer, level)?;
         //hash both the zipped contents plus the normal ones
         //append to a file using th atomic writer
         while let Some(item) = iter.next()? {
@@ -219,10 +222,10 @@ impl Footer<Unhashed> {
     }
 
     ///saves the file in location
-    pub(crate) fn create(&self) -> Result<Footer<Hashed>> {
+    pub(crate) fn create(&self,level: i32) -> Result<Footer<Hashed>> {
         let mut reader = File::open(&self.metadata.path)?;
         let dst = AtommicWriter::new(&self.hash.0)?;
-        self.create_inner(&mut reader, dst)
+        self.create_inner(&mut reader, dst,level)
     }
 }
 
@@ -325,6 +328,7 @@ mod tests {
     use std::fs::{File, OpenOptions};
     use std::io::{Cursor, Write};
 
+    use bolero::generator::produce;
     use tempfile::tempdir;
 
     use crate::io::atomic_writer::AtommicWriter;
@@ -350,7 +354,7 @@ mod tests {
 
         let mut file = File::open(footer.metadata.path.clone()).unwrap();
         let writer = AtommicWriter::new(&dst).unwrap();
-        let footer = footer.create_inner(&mut file, writer).unwrap();
+        let footer = footer.create_inner(&mut file, writer, 3).unwrap();
 
         let mut file = File::open(dst).unwrap();
 
@@ -363,13 +367,19 @@ mod tests {
     #[test]
     fn round_trip() {
         bolero::check!()
-            .with_type::<(Footer<Unhashed>, Vec<u8>)>()
+            .with_generator((
+                produce::<Footer<Unhashed>>(),
+                produce::<Vec<u8>>(),
+                -5i32..=10,
+            ))
             .cloned()
-            .for_each(|(footer, file_data)| {
+            .for_each(|(footer, file_data, level)| {
                 let mut source = Cursor::new(&file_data);
                 let mut archive = Cursor::new(Vec::new());
 
-                let footer = footer.create_inner(&mut source, &mut archive).unwrap();
+                let footer = footer
+                    .create_inner(&mut source, &mut archive, level)
+                    .unwrap();
 
                 let mut restored = Vec::new();
 
@@ -380,6 +390,7 @@ mod tests {
                     .unwrap();
 
                 assert_eq!(footer, footer_read_back, "footer mismatched");
+                assert_eq!(footer.hash(), blake3::hash(&file_data));
                 assert_eq!(file_data, restored, "contents differ")
             });
     }

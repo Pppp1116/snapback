@@ -12,7 +12,9 @@ use rustix::fs::{CWD, RenameFlags};
 use small_helpers::error::Result;
 
 use crate::items::backupper::Backup;
-use crate::small_helpers::config::{Config, Initialized};
+use crate::small_helpers::config::{
+    Config, Initialized, MAX_COMPRESSION_LEVEL, MIN_COMPRESSION_LEVEL,
+};
 use crate::small_helpers::error::SnapError;
 use crate::small_helpers::tmp::validate_file_name;
 
@@ -29,6 +31,13 @@ enum ConfigCommand {
         path: PathBuf,
         #[arg(short = 'm', long = "move")]
         moving: bool,
+    },
+    SetCompressionLevel {
+        #[arg(
+            value_parser = clap::value_parser!(i32).range(i64::from(MIN_COMPRESSION_LEVEL)..=i64::from(MAX_COMPRESSION_LEVEL)),
+            allow_negative_numbers = true
+        )]
+        level: i32,
     },
 }
 
@@ -139,8 +148,11 @@ fn run(commands: &Commands, backup: &Backup, mut config: Config<Initialized>) ->
                 }
             }
             ConfigCommand::ShowDir => {
-                let path = config.backup_path()?;
+                let path = backup.config.backup_path()?;
                 println!("config path is: {}", path.display())
+            }
+            ConfigCommand::SetCompressionLevel { level } => {
+                backup.config.set_compression_level(*level)?;
             }
         },
     }

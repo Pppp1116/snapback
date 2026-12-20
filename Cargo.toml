@@ -26,7 +26,6 @@ bolero = "=0.13.4"
 bolero-generator-derive = "=0.13.4"
 color-backtrace = "0.7.4"
 faine = "0.2.1"
-rand = "0.10.5"
 tempfile = "3.27.0"
 
 [profile.fuzz]

@@ -63,18 +63,16 @@ impl Manifest {
 }
 
 pub(crate) struct Backup<'a> {
-    path: &'a Path,
+    pub(crate) config: &'a Config<Initialized>,
 }
 
 impl<'a> Backup<'a> {
     pub(crate) fn new(config: &'a Config<Initialized>) -> Result<Self> {
-        Ok(Backup {
-            path: config.backup_path()?,
-        })
+        Ok(Backup { config })
     }
 
     pub(crate) fn backup_file(&self, path: &Path) -> Result<()> {
-        self.backup_file_to(path, self.path)?;
+        self.backup_file_to(path, self.config.backup_path()?)?;
         Ok(())
     }
 
@@ -89,7 +87,7 @@ impl<'a> Backup<'a> {
     }
 
     pub(crate) fn backup_symlink(&self, path: impl AsRef<Path>) -> Result<Symlink> {
-        self.backup_symlink_to(path, self.path)
+        self.backup_symlink_to(path, self.config.backup_path()?)
     }
 
     fn backup_symlink_to(&self, src: impl AsRef<Path>, dst: impl AsRef<Path>) -> Result<Symlink> {
@@ -108,7 +106,7 @@ impl<'a> Backup<'a> {
             let dst = dst.as_ref();
 
             let footer = Footer::new(path, dst)?;
-            let hash = footer.create()?.hash();
+            let hash = footer.create(self.config.compression_level())?.hash();
 
             println!(
                 "{} was saved",
@@ -285,7 +283,7 @@ impl<'a> Backup<'a> {
         let path = path.as_ref();
 
         let folder_name = path.file_name().ok_or(SnapError::Custom("invalid name"))?;
-        let folder_dst = self.path.join(folder_name);
+        let folder_dst = self.config.backup_path()?.join(folder_name);
         fs::create_dir(&folder_dst)?;
 
         self.backup_folder_to(path, &folder_dst, None)
@@ -327,7 +325,7 @@ impl<'a> Backup<'a> {
 
     //TODO: this is a tmp fix it doesnt handle recursion betwen dirs + is duplicate
     pub(crate) fn list(&self) -> Result<()> {
-        for file in fs::read_dir(self.path)? {
+        for file in fs::read_dir(self.config.backup_path()?)? {
             let file = file?;
 
             let ftype = match file.file_type() {
@@ -371,7 +369,7 @@ impl<'a> Backup<'a> {
         let name = name.as_ref();
 
         let mut found_list = Vec::new();
-        for file in fs::read_dir(self.path)? {
+        for file in fs::read_dir(self.config.backup_path()?)? {
             let file = file?;
 
             let fname = file.file_name();
@@ -443,6 +441,7 @@ impl<'a> Backup<'a> {
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
+    use std::io::Write;
 
     use tempfile::tempdir;
 
@@ -451,14 +450,13 @@ mod tests {
     #[test]
     fn test_find() {
         let tmpdir = tempdir().unwrap();
-        let backup = Backup {
-            path: tmpdir.path(),
-        };
 
         bolero::check!()
             .with_type::<Vec<u8>>()
             .cloned()
             .for_each(|bytes| {
+                let config = Config::new_testing(tmpdir.path(), 3);
+                let backup = Backup::new(&config).unwrap();
                 let name = OsStr::from_bytes(&bytes);
                 match validate_file_name(name) {
                     Ok(_) => (),
@@ -480,7 +478,8 @@ mod tests {
         let store = dir.path().join("snapback");
         let legacy_folder = store.join("snapback");
         fs::create_dir_all(&legacy_folder).unwrap();
-        let backup = Backup { path: &store };
+        let config = Config::new_testing(&store, 3);
+        let backup = Backup::new(&config).unwrap();
         let source_file = dir.path().join("source");
         fs::write(&source_file, b"example data").unwrap();
         backup.backup_file(&source_file).unwrap();
@@ -488,6 +487,46 @@ mod tests {
         backup.delete("snapback", &b"1\n"[..]).unwrap();
         assert_eq!(fs::read_dir(&store).unwrap().count(), 1);
         assert!(source_file.exists());
+    }
+
+    #[test]
+    fn backup_file_uses_configured_compression_level() {
+        let dir = tempdir().unwrap();
+        let src = dir.path().join("source");
+        let data = b"example data for compression testing\n".repeat(1024);
+        fs::write(&src, &data).unwrap();
+
+        for (level, expected_level) in [
+            (-5, -5),
+            (10, 10),
+            (i32::MIN, -131072),
+            (i32::MAX, 22),
+        ] {
+            let dst = dir.path().join(level.to_string());
+            let config = Config::new_testing(&dst, level);
+            let backup = Backup::new(&config).unwrap();
+            backup.backup_file(&src).unwrap();
+
+            let archive = fs::read_dir(&dst).unwrap().next().unwrap().unwrap();
+            let mut file = File::open(archive.path()).unwrap();
+            let (footer, offset) = Footer::read_footer(&mut file).unwrap();
+            let mut compressed = Vec::new();
+            file.take(offset).read_to_end(&mut compressed).unwrap();
+
+            let mut encoder =
+                zstd::stream::write::Encoder::new(Vec::new(), expected_level).unwrap();
+            encoder.write_all(&data).unwrap();
+            assert_eq!(
+                compressed,
+                encoder.finish().unwrap(),
+                "compression level {level}"
+            );
+            assert_eq!(
+                zstd::stream::decode_all(compressed.as_slice()).unwrap(),
+                data
+            );
+            assert_eq!(footer.hash(), blake3::hash(&data));
+        }
     }
 
     #[test]
@@ -501,7 +540,7 @@ mod tests {
 
                 fs::write(&src, b"example data").unwrap();
 
-                let config = &Config::new_testing(&dst);
+                let config = &Config::new_testing(&dst, 3);
                 let backup = Backup::new(config).unwrap();
                 let result = backup.backup_file(&src);
 
@@ -543,7 +582,7 @@ mod tests {
                 fs::create_dir_all(&src).unwrap();
                 let dst = dir.path().join("backup.snap");
 
-                let config = &Config::new_testing(&dst);
+                let config = &Config::new_testing(&dst, 3);
                 let backup = Backup::new(config).unwrap();
                 let list = vec!["banan", "nfdk"];
 
@@ -574,7 +613,7 @@ mod tests {
             fs::write(path, b"Hello world").unwrap();
         }
 
-        let config = Config::new_testing(&dst);
+        let config = Config::new_testing(&dst, 3);
         let backup = Backup::new(&config).unwrap();
 
         backup.backup_folder(&src).unwrap();
@@ -610,7 +649,7 @@ mod tests {
 
                 fs::create_dir_all(&src).unwrap();
 
-                let config = Config::new_testing(&dst);
+                let config = Config::new_testing(&dst, 3);
                 let backup = Backup::new(&config).unwrap();
 
                 let list = ["banan", "nfdk"];
@@ -655,7 +694,7 @@ mod tests {
             fs::write(path, original).unwrap();
         }
 
-        let config = Config::new_testing(backup_dir.path());
+        let config = Config::new_testing(backup_dir.path(), 3);
         let backup = Backup::new(&config).unwrap();
         backup.backup_folder(src).unwrap();
 
