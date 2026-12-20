@@ -214,15 +214,19 @@ impl<'a> Backup<'a> {
                         None => {
                             //if dir is missing we back it up normally
                             if file_type.is_dir() {
-                                self.backup_folder_to(path, dst, None)?;
+                                fs::create_dir_all(&dst)?;
+                                manifest.insert(&relative_path, Entry::Folder);
+                                stack.push(path);
                             }
                             // if file is missing backup normally  to dst
                             else if file_type.is_file() {
-                                self.backup_file_to(path, dst)?;
+                                let hash = self.backup_file_to(&path, dst)?;
+                                manifest.insert(&relative_path, Entry::File(hash));
                             }
                             // if symlink missing create new backup
                             else if file_type.is_symlink() {
-                                self.backup_symlink_to(&path, &dst)?;
+                                let sym = self.backup_symlink_to(&path, &dst)?;
+                                manifest.insert(&relative_path, Entry::Symlink(sym));
                             }
                             continue;
                         }
@@ -237,8 +241,8 @@ impl<'a> Backup<'a> {
                             }
                         }
                         Entry::Folder => {
-                            if !path.exists() {
-                                fs::create_dir(&path)?;
+                            if !dst.exists() {
+                                fs::create_dir(&dst)?;
                                 manifest.insert(relative_path, Entry::Folder);
                             }
                             stack.push(path);
@@ -261,8 +265,9 @@ impl<'a> Backup<'a> {
             metadata.save(dst_path)?;
             Ok(())
         };
-        if let Err(_err) = result() {
+        if let Err(err) = result() {
             //TODO: how handle error
+            return Err(err);
         }
         Ok(())
     }
@@ -496,12 +501,7 @@ mod tests {
         let data = b"example data for compression testing\n".repeat(1024);
         fs::write(&src, &data).unwrap();
 
-        for (level, expected_level) in [
-            (-5, -5),
-            (10, 10),
-            (i32::MIN, -131072),
-            (i32::MAX, 22),
-        ] {
+        for (level, expected_level) in [(-5, -5), (10, 10), (i32::MIN, -131072), (i32::MAX, 22)] {
             let dst = dir.path().join(level.to_string());
             let config = Config::new_testing(&dst, level);
             let backup = Backup::new(&config).unwrap();
