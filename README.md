@@ -3,6 +3,9 @@
 Snapback aims to be a free, open-source file backup tool for Linux. Its main purpose is to save files safely and securely.
 For the full list of commands, I recommend looking at the [Commands](src/main.rs#L28-L53) and [ConfigCommand](src/main.rs#L20-L26) enums.
 
+> [!WARNING]
+> Folder support is experimental and still in active development. Folder backups, updates, and restoration may be incomplete or unreliable. Do not rely on Snapback as your only backup for important directories.
+
 # Commands
 
 To back up a file or folder, run `snapback new [path]`.
