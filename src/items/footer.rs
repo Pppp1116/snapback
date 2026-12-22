@@ -17,7 +17,6 @@ use crate::small_helpers::config::{MAX_COMPRESSION_LEVEL, MIN_COMPRESSION_LEVEL}
 use crate::small_helpers::decoding::Encode;
 use crate::small_helpers::error::{Result, SnapError};
 use crate::small_helpers::time::Time;
-use crate::small_helpers::tmp::unique_path;
 
 #[cfg(test)]
 #[macro_export]
@@ -77,10 +76,7 @@ impl ItemMetadata {
             return Err(SnapError::EmptyPath);
         }
 
-        Ok(Self {
-            path,
-            time,
-        })
+        Ok(Self { path, time })
     }
     pub(crate) fn update_time(&mut self) -> Result<()> {
         let time = Time::new()?;
@@ -113,7 +109,7 @@ impl ItemMetadata {
     }
     pub(crate) fn append_metadata_if_needed(path: impl Into<PathBuf>) -> PathBuf {
         let path = path.into();
-        
+
         if !path.ends_with(Self::DIR_METADATA_NAME) {
             path.join(Self::DIR_METADATA_NAME)
         } else {
@@ -222,10 +218,10 @@ impl Footer<Unhashed> {
     }
 
     ///saves the file in location
-    pub(crate) fn create(&self,level: i32) -> Result<Footer<Hashed>> {
+    pub(crate) fn create(&self, level: i32) -> Result<Footer<Hashed>> {
         let mut reader = File::open(&self.metadata.path)?;
         let dst = AtommicWriter::new(&self.hash.0)?;
-        self.create_inner(&mut reader, dst,level)
+        self.create_inner(&mut reader, dst, level)
     }
 }
 
