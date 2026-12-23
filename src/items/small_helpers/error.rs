@@ -9,6 +9,8 @@ use std::time::SystemTimeError;
 
 use rustix::io::Errno;
 
+use crate::items::small_helpers::name::FileName;
+
 //This enum defines all the errors, produced by the program at any point.
 #[derive(thiserror::Error)]
 pub(crate) enum SnapError {
@@ -49,8 +51,13 @@ pub(crate) enum SnapError {
     #[error("ExpectedFolder but found {}",self.as_display())]
     ExpectedFolder(FileType),
 
+    #[error("expected file {0}")]
+    ExpectedFile(PathBuf),
     #[error(transparent)]
     SystemTime(#[from] SystemTimeError),
+
+    #[error("couldnt find ")]
+    CoulntFind(FileName),
 }
 
 pub(crate) type Result<T> = std::result::Result<T, SnapError>;

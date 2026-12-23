@@ -4,22 +4,25 @@
 
 use std::ffi::OsString;
 use std::fs;
+use std::io::{stdin, stdout};
 use std::path::{Path, PathBuf};
 
+use clap::builder::{OsStringValueParser, TypedValueParser};
 use clap::{Parser, Subcommand};
 use rustix;
 use rustix::fs::{CWD, RenameFlags};
-use small_helpers::error::Result;
+use items::small_helpers::error::Result;
 
-use crate::small_helpers::config::{
+use crate::items::backuper::{backup_file, find_in_backup, restore_file};
+use crate::items::small_helpers::error::SnapError;
+use crate::items::small_helpers::name::{FileName, Natural};
+use crate::items::small_helpers::tmp::validate_file_name;
+use crate::items::small_helpers::config::{
     Config, Initialized, MAX_COMPRESSION_LEVEL, MIN_COMPRESSION_LEVEL,
 };
-use crate::small_helpers::error::SnapError;
-use crate::small_helpers::tmp::validate_file_name;
 
 mod io;
 mod items;
-mod small_helpers;
 
 #[derive(Debug, Clone, Subcommand)]
 enum ConfigCommand {
@@ -49,14 +52,17 @@ enum Commands {
         to_backup: Option<PathBuf>,
     },
     Restore {
-        name: OsString,
+        #[arg(value_parser = OsStringValueParser::new().try_map(|s| FileName::<Natural>::new(s)))]
+        name: FileName,
     },
     Inspect {
-        name: OsString,
+        #[arg(value_parser = OsStringValueParser::new().try_map(|s| FileName::<Natural>::new(s)))]
+        name: FileName,
     },
     List,
     Remove {
-        name: OsString,
+        #[arg(value_parser = OsStringValueParser::new().try_map(|s| FileName::<Natural>::new(s)))]
+        name: FileName,
     },
     Update {
         path: Option<PathBuf>,
@@ -70,90 +76,42 @@ enum Commands {
 fn main() -> Result<()> {
     let commands = Commands::parse();
     let config = Config::open()?;
-    let backup = Backup::new(&config)?;
     //this clone is safe since this is a CI tool and u cant do 2 commands for the same run
-    run(&commands, &backup, config.clone())
+    run(&commands, config.clone())
 }
 
 #[inline]
-fn run(commands: &Commands, backup: &Backup, mut config: Config<Initialized>) -> Result<()> {
+fn run(commands: &Commands, mut config: Config<Initialized>) -> Result<()> {
     match commands {
         Commands::New { to_backup } => {
-            let to_backup = to_backup.as_deref().unwrap_or(Path::new("."));
-            let to_backup = fs::canonicalize(to_backup)?;
-            let file_type = to_backup.metadata()?.file_type();
-
-            if file_type.is_dir() {
-                backup.backup_folder(&to_backup)?;
-            } else if file_type.is_file() {
-                backup.backup_file(&to_backup)?;
-            } else if file_type.is_symlink() {
-                backup.backup_symlink(&to_backup)?;
-            } else {
-                println!("unsuported file {}", to_backup.display());
-            }
-        }
-
-        Commands::Restore { name } => {
-            validate_file_name(name)?;
-            backup.restore_file(name)?;
-        }
-        Commands::Inspect { name } => {
-            validate_file_name(name)?;
-            backup.inspect(name)?
-        }
-        Commands::List => {
-            backup.list()?;
-        }
-        Commands::Remove { name } => {
-            backup.delete(name, std::io::stdin())?;
-        }
-        Commands::Update { path } => {
-            let path = match path {
-                Some(p) => p,
+            let to_backup = match to_backup {
+                Some(path) => path,
                 None => &std::env::current_dir()?,
             };
 
-            if path.is_dir() {
-                backup.update_folder(path)?;
-            } else if path.is_file() {
-                backup.backup_file(path)?;
-            } else if path.is_symlink() {
-                backup.backup_symlink(path)?;
-            } else {
-                println!("unsuported file {}", path.display())
+            let kind = fs::symlink_metadata(to_backup)?.file_type();
+            if kind.is_dir() {
+                todo!()
+            } else if kind.is_file() {
+                backup_file(to_backup, &config)?;
+            } else if kind.is_symlink() {
+                todo!()
             }
         }
-        Commands::Config { inst } => match inst {
-            ConfigCommand::SetPath { path, moving } => {
-                let old_path = config.backup_path()?.to_path_buf();
-                let path = std::path::absolute(path)?;
+        Commands::Restore { name } => {
+            let path = find_in_backup(config.backup_dir()?, name, stdin().lock(), stdout())?;
 
-                if *moving {
-                    rustix::fs::renameat_with(CWD, &old_path, CWD, &path, RenameFlags::NOREPLACE)?;
-                }
+            let kind = fs::symlink_metadata(path)?.file_type();
 
-                if let Err(err) = config.set_backup_path_to(&path) {
-                    if *moving {
-                        rustix::fs::renameat_with(
-                            CWD,
-                            &path,
-                            CWD,
-                            &old_path,
-                            RenameFlags::NOREPLACE,
-                        )?;
-                    }
-                    return Err(err);
-                }
+            if kind.is_dir() {
+                todo!();
+            } else if kind.is_file() {
+                restore_file(&config, name)?;
+            } else if kind.is_symlink() {
+                todo!();
             }
-            ConfigCommand::ShowDir => {
-                let path = backup.config.backup_path()?;
-                println!("config path is: {}", path.display())
-            }
-            ConfigCommand::SetCompressionLevel { level } => {
-                backup.config.set_compression_level(*level)?;
-            }
-        },
+        }
+        _ => todo!(),
     }
     Ok(())
 }

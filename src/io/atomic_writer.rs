@@ -2,8 +2,8 @@ use std::fs::{self, File};
 use std::io::{BufWriter, Seek, Write};
 use std::path::PathBuf;
 
-use crate::small_helpers::error::{Result, SnapError};
-use crate::small_helpers::tmp::tmp_path;
+use crate::items::small_helpers::error::{Result, SnapError};
+use crate::items::small_helpers::tmp::tmp_path;
 
 #[must_use = "its important to get errors so the writes are safe"]
 ///the file is not required to exist

@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use encode_macro::Encode;
 
 use crate::io::atomic_writer::{AtommicWriter, Finalize};
-use crate::small_helpers::decoding::Encode;
-use crate::small_helpers::error::Result;
+use crate::items::small_helpers::decoding::Encode;
+use crate::items::small_helpers::error::Result;
 
 //The way to handle simlinks, it's copying its link,
 //not the actual files that it points to.

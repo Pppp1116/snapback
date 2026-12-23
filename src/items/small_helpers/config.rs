@@ -6,7 +6,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use crate::io::atomic_writer::{AtommicWriter, Finalize};
-use crate::small_helpers::error::{Result, SnapError};
+use crate::items::small_helpers::error::{Result, SnapError};
 
 pub(crate) trait ConfigState {
     type Path;
@@ -89,7 +89,7 @@ impl Config<Unitialized> {
 }
 
 impl Config<Initialized> {
-    pub(crate) fn backup_path(&self) -> Result<&Path> {
+    pub(crate) fn backup_dir(&self) -> Result<&Path> {
         if !self.backup_path.exists() {
             fs::create_dir_all(&self.backup_path)?;
         }
@@ -199,14 +199,14 @@ mod tests {
         let backup_path = dir.path().join("backup");
         let fbackup_path = dir.path().join("future");
         let mut config = Config::open_inner(settings_path.clone(), || Ok(&backup_path)).unwrap();
-        assert_eq!(config.backup_path().unwrap(), backup_path);
+        assert_eq!(config.backup_dir().unwrap(), backup_path);
         assert_eq!(config.compression_level(), 10);
 
         config
             .set_backup_path_to_inner(&fbackup_path, &settings_path)
             .unwrap();
 
-        assert_eq!(config.backup_path().unwrap(), fbackup_path);
+        assert_eq!(config.backup_dir().unwrap(), fbackup_path);
         let reopened = Config::open_inner::<PathBuf>(&settings_path, || {
             panic!("backup path should already be configured")
         })
@@ -258,7 +258,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(config.compression_level(), 7);
-        assert_eq!(config.backup_path().unwrap(), future_path);
+        assert_eq!(config.backup_dir().unwrap(), future_path);
         let reopened = Config::open_inner::<PathBuf>(&settings_path, || {
             panic!("backup path should already be configured")
         })

@@ -1,12 +1,13 @@
 use std::ffi::{OsStr, OsString};
+use std::fmt::Display;
 use std::marker::PhantomData;
 use std::ops::{Deref, DerefMut};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::random::SystemRng;
 
-use crate::small_helpers::error::{Result, SnapError};
-use crate::small_helpers::tmp::random_bytes;
+use crate::items::small_helpers::error::{Result, SnapError};
+use crate::items::small_helpers::tmp::random_bytes;
 
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub(crate) struct Natural;
@@ -19,6 +20,11 @@ pub(crate) struct FileName<State = Natural> {
     phantom: PhantomData<State>,
 }
 
+impl<T> Display for FileName<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.name.display())
+    }
+}
 impl FileName<Natural> {
     pub(crate) fn new(name: impl Into<OsString>) -> Result<Self> {
         let name = name.into();
@@ -107,7 +113,7 @@ mod test {
     use bolero::{TypeGenerator, ValueGenerator};
 
     use super::*;
-    use crate::small_helpers::name::FileName;
+    use crate::items::small_helpers::name::FileName;
 
     impl TypeGenerator for FileName<Natural> {
         fn generate<D: bolero::Driver>(driver: &mut D) -> Option<Self> {
