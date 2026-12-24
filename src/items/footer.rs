@@ -1,7 +1,7 @@
 use std::ffi::OsStr;
 use std::fmt::Display;
-use std::fs::{self, File, OpenOptions};
-use std::io::{BufWriter, ErrorKind, Read, Seek, Write};
+use std::fs::{self, File};
+use std::io::{BufWriter, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 
 #[cfg(test)]
@@ -83,7 +83,9 @@ impl ItemMetadata {
         self.time = time;
         Ok(())
     }
-
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
     const DIR_METADATA_NAME: &'static str = ".snapback_hidden_dir_metadata";
     //automatically appends their metadata name identifier if needed.
     //This is due to possible backwards compatibility, although I think it could just append because every caller...

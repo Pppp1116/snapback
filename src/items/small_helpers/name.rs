@@ -1,10 +1,9 @@
 use std::ffi::{OsStr, OsString};
 use std::fmt::Display;
 use std::marker::PhantomData;
-use std::ops::{Deref, DerefMut};
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::path::{Path, PathBuf};
-use std::random::SystemRng;
+use std::ops::Deref;
+use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
 
 use crate::items::small_helpers::error::{Result, SnapError};
 use crate::items::small_helpers::tmp::random_bytes;
@@ -72,7 +71,7 @@ impl FileName<Randomized> {
     }
 }
 
-impl TryFrom<&Path> for FileName<Natural> {
+impl<T> TryFrom<&Path> for FileName<T> {
     type Error = SnapError;
     ///converts a path to a file_name to its normal state
     fn try_from(value: &Path) -> std::prelude::v1::Result<Self, Self::Error> {
@@ -109,6 +108,7 @@ impl<T> AsRef<Path> for FileName<T> {
 #[cfg(test)]
 mod test {
     use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
 
     use bolero::{TypeGenerator, ValueGenerator};
 

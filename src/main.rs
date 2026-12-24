@@ -2,24 +2,22 @@
 #![feature(os_str_slice)]
 #![feature(random)]
 
-use std::ffi::OsString;
 use std::fs;
 use std::io::{stdin, stdout};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use clap::builder::{OsStringValueParser, TypedValueParser};
 use clap::{Parser, Subcommand};
-use rustix;
-use rustix::fs::{CWD, RenameFlags};
 use items::small_helpers::error::Result;
 
-use crate::items::backuper::{backup_file, find_in_backup, restore_file};
-use crate::items::small_helpers::error::SnapError;
-use crate::items::small_helpers::name::{FileName, Natural};
-use crate::items::small_helpers::tmp::validate_file_name;
+use crate::items::backuper::{backup_file, backup_symlink};
+use crate::items::find::find_in_backup;
+use crate::items::restore::{restore_file, restore_symlink};
 use crate::items::small_helpers::config::{
     Config, Initialized, MAX_COMPRESSION_LEVEL, MIN_COMPRESSION_LEVEL,
 };
+use crate::items::small_helpers::error::SnapError;
+use crate::items::small_helpers::name::{FileName, Natural};
 
 mod io;
 mod items;
@@ -81,7 +79,7 @@ fn main() -> Result<()> {
 }
 
 #[inline]
-fn run(commands: &Commands, mut config: Config<Initialized>) -> Result<()> {
+fn run(commands: &Commands, config: Config<Initialized>) -> Result<()> {
     match commands {
         Commands::New { to_backup } => {
             let to_backup = match to_backup {
@@ -95,7 +93,7 @@ fn run(commands: &Commands, mut config: Config<Initialized>) -> Result<()> {
             } else if kind.is_file() {
                 backup_file(to_backup, &config)?;
             } else if kind.is_symlink() {
-                todo!()
+                backup_symlink(&config, &to_backup)?;
             }
         }
         Commands::Restore { name } => {
@@ -106,9 +104,9 @@ fn run(commands: &Commands, mut config: Config<Initialized>) -> Result<()> {
             if kind.is_dir() {
                 todo!();
             } else if kind.is_file() {
-                restore_file(&config, name)?;
+                restore_file(&config, &name)?;
             } else if kind.is_symlink() {
-                todo!();
+                restore_symlink(&config, &name)?;
             }
         }
         _ => todo!(),
