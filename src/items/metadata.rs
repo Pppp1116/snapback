@@ -20,18 +20,14 @@ struct ItemMetadata {
 }
 
 impl ItemMetadata {
-    pub(crate) fn new(path: impl Into<PathBuf>) -> Result<Self> {
+    pub(crate) fn new(path: PathBuf) -> Result<Self> {
         let time = Time::new()?;
-        let path = path.into();
 
         if path.is_empty() {
             return Err(SnapError::EmptyPath);
         }
 
-        Ok(Self {
-            path,
-            time,
-        })
+        Ok(Self { path, time })
     }
 }
 

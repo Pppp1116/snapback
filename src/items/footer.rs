@@ -68,9 +68,8 @@ impl Display for ItemMetadata {
 }
 
 impl ItemMetadata {
-    pub(crate) fn new(path: impl Into<PathBuf>) -> Result<Self> {
+    pub(crate) fn new(path: PathBuf) -> Result<Self> {
         let time = Time::new()?;
-        let path = path.into();
 
         if path.is_empty() {
             return Err(SnapError::EmptyPath);
@@ -85,38 +84,6 @@ impl ItemMetadata {
     }
     pub(crate) fn path(&self) -> &Path {
         &self.path
-    }
-    const DIR_METADATA_NAME: &'static str = ".snapback_hidden_dir_metadata";
-    //automatically appends their metadata name identifier if needed.
-    //This is due to possible backwards compatibility, although I think it could just append because every caller...
-    //Actually I don't remember a color that, hands it out, but let's skip this for now.
-    pub(crate) fn save(&self, dst: impl AsRef<Path>) -> Result<()> {
-        let dst = dst.as_ref();
-
-        let dst = if dst.file_name() == Some(OsStr::new(Self::DIR_METADATA_NAME)) {
-            dst.to_path_buf()
-        } else {
-            dst.join(Self::DIR_METADATA_NAME)
-        };
-        let mut file = AtommicWriter::new(dst)?;
-        self.encode(&mut file)?;
-        file.finalize()
-    }
-    pub(crate) fn read(path: impl AsRef<Path>) -> Result<Self> {
-        let mut file = File::open(path.as_ref())?;
-
-        let metadata = ItemMetadata::decode(&mut file)?;
-
-        Ok(metadata)
-    }
-    pub(crate) fn append_metadata_if_needed(path: impl Into<PathBuf>) -> PathBuf {
-        let path = path.into();
-
-        if !path.ends_with(Self::DIR_METADATA_NAME) {
-            path.join(Self::DIR_METADATA_NAME)
-        } else {
-            path
-        }
     }
 }
 
@@ -149,7 +116,7 @@ impl<T> Footer<T> {
 }
 impl Footer<Unhashed> {
     ///`dst` is important, be sure that its randomized
-    pub(crate) fn new(path: impl Into<PathBuf>) -> Result<Self> {
+    pub(crate) fn new(path: PathBuf) -> Result<Self> {
         let metadata = ItemMetadata::new(path)?;
 
         Ok(Self {

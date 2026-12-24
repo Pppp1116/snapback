@@ -11,7 +11,7 @@ use crate::items::small_helpers::error::Result;
 
 //The way to handle simlinks, it's copying its link,
 //not the actual files that it points to.
-#[derive(Encode,PartialEq, Eq,Debug)]
+#[derive(Encode, PartialEq, Eq, Debug)]
 pub(crate) struct Symlink {
     link: PathBuf,
     metadata: ItemMetadata,
@@ -19,8 +19,7 @@ pub(crate) struct Symlink {
 
 impl Symlink {
     ///used to create [`Symlink`] from a normal fs::symlink
-    pub(crate) fn new(path: impl Into<PathBuf>) -> Result<Self> {
-        let path = path.into();
+    pub(crate) fn new(path: PathBuf) -> Result<Self> {
         if !path.is_symlink() {
             return Err(SnapError::ExpectedSymlink);
         }
@@ -74,7 +73,7 @@ mod tests {
         let dst = dir.path().join("backup");
         std::os::unix::fs::symlink("target", &src).unwrap();
 
-        Symlink::new(&src).unwrap().save(&dst).unwrap();
+        Symlink::new(src).unwrap().save(&dst).unwrap();
 
         assert_eq!(Symlink::read(&dst).unwrap().link(), Path::new("target"));
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);

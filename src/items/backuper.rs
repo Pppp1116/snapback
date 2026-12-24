@@ -15,7 +15,7 @@ pub(crate) fn backup_file(file_path: &Path, config: &Config<Initialized>) -> Res
     let file_name = FileName::<Natural>::try_from(file_path)?.randomize();
 
     //create footer
-    let footer = Footer::new(file_path)?;
+    let footer = Footer::new(file_path.to_path_buf())?;
 
     //save footer
     footer.create(level, &backup_dir.join(file_name))?;
@@ -29,7 +29,7 @@ pub(crate) fn backup_symlink(config: &Config<Initialized>, src: &Path) -> Result
     //read file_name normal and convert to random
     let file_name = FileName::new(src)?.randomize();
 
-    let symlink = Symlink::new(src)?;
+    let symlink = Symlink::new(src.to_path_buf())?;
 
     symlink.save(backup.join(file_name))?;
 
@@ -52,7 +52,7 @@ mod tests {
             .with_type::<Vec<u8>>()
             .for_each(|data| -> Result<()> {
                 let filesystem = FileSystem::new()?;
-                let config = Config::new_testing(&filesystem.backup, 3);
+                let config = Config::new_testing(filesystem.backup, 3);
                 let file_name = FileName::new("banana")?;
                 let path = filesystem.src.join(&file_name);
 
@@ -74,7 +74,7 @@ mod tests {
             .cloned()
             .for_each(|contents| -> Result<()> {
                 let file_systme = FileSystem::new()?;
-                let config = Config::new_testing(&file_systme.backup, 3);
+                let config = Config::new_testing(file_systme.backup, 3);
                 let src = file_systme.src;
                 let file_path = src.join("file");
                 let mut file = OpenOptions::new()
