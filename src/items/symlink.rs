@@ -57,6 +57,7 @@ impl Symlink {
 
         Ok(())
     }
+
     pub(crate) fn restore(&self) -> Result<()> {
         self.restore_inner(self.metadata.path())
     }

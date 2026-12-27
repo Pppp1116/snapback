@@ -1,9 +1,9 @@
 use std::fs::{self, File};
 use std::io::{BufWriter, Seek, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::items::small_helpers::error::{Result, SnapError};
-use crate::items::small_helpers::tmp::tmp_path;
+use crate::items::small_helpers::tmp::tmp_path_with_dst;
 
 #[must_use = "its important to get errors so the writes are safe"]
 ///the file is not required to exist
@@ -18,7 +18,7 @@ pub(crate) struct AtommicWriter {
 impl AtommicWriter {
     pub(crate) fn new_overwrite(dst: impl Into<PathBuf>) -> Result<Self> {
         let dst = dst.into();
-        let (path, tmp_file) = tmp_path(&dst)?;
+        let (path, tmp_file) = tmp_path_with_dst(&dst)?;
 
         Ok(Self {
             dst,
