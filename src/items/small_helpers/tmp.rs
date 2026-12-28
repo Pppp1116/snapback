@@ -42,10 +42,5 @@ pub(crate) fn random_bytes<const N: usize>() -> [u8; N] {
     random.fill_bytes(&mut size);
     size
 }
-
-pub(crate) fn copy_dir(path: &Path,dst:&Path)-> Result<()>{
-    for entry in fs::read_dir(path)?{
-        fs::copy(entry, to)
-
-    }
-}
+    
+ 

@@ -11,6 +11,8 @@ use crate::items::small_helpers::name::FileName;
 //This enum defines all the errors, produced by the program at any point.
 #[derive(thiserror::Error)]
 pub(crate) enum SnapError {
+    #[error("EmptyDir")]
+    EmptyDir,
     #[error("{0}")]
     CorruptedFile(String),
     #[error(transparent)]

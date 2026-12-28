@@ -1,12 +1,13 @@
 use std::fs::{self, File};
 use std::io::{stdin, stdout};
+use std::path::Path;
 
+use crate::find_in_backup;
 use crate::items::footer::Footer;
 use crate::items::small_helpers::config::{Config, Initialized};
 use crate::items::small_helpers::error::{Result, SnapError};
 use crate::items::small_helpers::name::FileName;
 use crate::items::symlink::Symlink;
-use crate::find_in_backup;
 
 pub(crate) fn restore_file(config: &Config<Initialized>, name: &FileName) -> Result<()> {
     let dir = config.backup_dir()?;

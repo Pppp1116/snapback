@@ -9,9 +9,9 @@ use clap::builder::{OsStringValueParser, TypedValueParser};
 use clap::{Parser, Subcommand};
 use items::small_helpers::error::Result;
 
-use crate::items::backuper::{backup_file, backup_symlink};
-use crate::items::find::find_in_backup;
-use crate::items::folder_backuper::backup_folder;
+use crate::items::backuper::{backup_file, backup_symlink, read_file_footer, read_symlink};
+use crate::items::find::{find_in_backup, list};
+use crate::items::folder_backuper::{backup_folder, extract_folder_metadata};
 use crate::items::restore::{restore_file, restore_symlink};
 use crate::items::small_helpers::config::{
     Config, Initialized, MAX_COMPRESSION_LEVEL, MIN_COMPRESSION_LEVEL,
@@ -84,9 +84,25 @@ fn run(commands: &Commands, mut config: Config<Initialized>) -> Result<()> {
     match commands {
         Commands::New { to_backup } => {
             let to_backup = match to_backup {
-                Some(path) => path,
+                Some(path) => {
+                    if path == "." {
+                        &std::env::current_dir()?
+                    } else {
+                        path
+                    }
+                }
                 None => &std::env::current_dir()?,
             };
+            if !to_backup.exists() {
+                println!(
+                    "No item in {}, in {}",
+                    to_backup
+                        .file_name()
+                        .ok_or(SnapError::InvalidFileName)?
+                        .display(),
+                    to_backup.parent().ok_or(SnapError::EmptyPath)?.display()
+                );
+            }
 
             let kind = fs::symlink_metadata(to_backup)?.file_type();
             if kind.is_dir() {
@@ -96,6 +112,7 @@ fn run(commands: &Commands, mut config: Config<Initialized>) -> Result<()> {
             } else if kind.is_symlink() {
                 backup_symlink(&config, &to_backup)?;
             }
+            println!("{} backed up successfully", to_backup.display());
         }
         Commands::Restore { name } => {
             let path = find_in_backup(config.backup_dir()?, name, stdin().lock(), stdout())?;
@@ -109,6 +126,7 @@ fn run(commands: &Commands, mut config: Config<Initialized>) -> Result<()> {
             } else if kind.is_symlink() {
                 restore_symlink(&config, &name)?;
             }
+            println!("{}, saved successfully", name);
         }
         Commands::Config { inst } => match inst {
             ConfigCommand::ShowDir => println!("{}", config.backup_dir()?.display()),
@@ -124,8 +142,37 @@ fn run(commands: &Commands, mut config: Config<Initialized>) -> Result<()> {
                 config.set_backup_path_to(&path)?;
             }
         },
+        Commands::List => {
+            list(&config, stdout())?;
+        }
+        Commands::Inspect { name } => {
+            let path = find_in_backup(config.backup_dir()?, name, stdin().lock(), stdout())?;
+            let file_type = fs::symlink_metadata(&path)?;
 
-        _ => todo!(),
+            if file_type.is_dir() {
+                let metadata = extract_folder_metadata(&path)?;
+                println!("{}", metadata)
+            } else if file_type.is_file() {
+                let footer = read_file_footer(&path)?;
+                println!("{}", footer.metadata())
+            } else if file_type.is_symlink() {
+                let symlink = read_symlink(&path)?;
+                println!("symlink link: {}\n", symlink.link().display());
+            }
+        }
+        Commands::Remove { name } => {
+            let path = find_in_backup(config.backup_dir()?, name, stdin().lock(), stdout())?;
+            let file_type = fs::symlink_metadata(&path)?;
+
+            if file_type.is_dir() {
+                fs::remove_dir_all(&path)?;
+            } else {
+                fs::remove_file(&path)?;
+            }
+            println!("{} removed successfully", name.display());
+        }
+
+        _ => todo!("not implemented"),
     }
     Ok(())
 }
