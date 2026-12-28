@@ -6,7 +6,7 @@ use std::random::{Rng, SystemRng};
 
 use crate::items::small_helpers::error::{Result, SnapError};
 #[inline]
-pub(crate) fn tmp_path(dst: &Path) -> Result<(PathBuf, File)> {
+pub(crate) fn tmp_path_with_dst(dst: &Path) -> Result<(PathBuf, File)> {
     let bytes = random_bytes::<16>();
     let name = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
 
@@ -41,4 +41,11 @@ pub(crate) fn random_bytes<const N: usize>() -> [u8; N] {
     let mut size = [0u8; N];
     random.fill_bytes(&mut size);
     size
+}
+
+pub(crate) fn copy_dir(path: &Path,dst:&Path)-> Result<()>{
+    for entry in fs::read_dir(path)?{
+        fs::copy(entry, to)
+
+    }
 }

@@ -1,5 +1,4 @@
 #![allow(incomplete_features)]
-#![feature(os_str_slice)]
 #![feature(random)]
 
 use std::fs;
@@ -12,6 +11,7 @@ use items::small_helpers::error::Result;
 
 use crate::items::backuper::{backup_file, backup_symlink};
 use crate::items::find::find_in_backup;
+use crate::items::folder_backuper::backup_folder;
 use crate::items::restore::{restore_file, restore_symlink};
 use crate::items::small_helpers::config::{
     Config, Initialized, MAX_COMPRESSION_LEVEL, MIN_COMPRESSION_LEVEL,
@@ -63,7 +63,8 @@ enum Commands {
         name: FileName,
     },
     Update {
-        path: Option<PathBuf>,
+        #[arg(value_parser = OsStringValueParser::new().try_map(|s| FileName::<Natural>::new(s)))]
+        name: FileName,
     },
     Config {
         #[command(subcommand)]
@@ -79,7 +80,7 @@ fn main() -> Result<()> {
 }
 
 #[inline]
-fn run(commands: &Commands, config: Config<Initialized>) -> Result<()> {
+fn run(commands: &Commands, mut config: Config<Initialized>) -> Result<()> {
     match commands {
         Commands::New { to_backup } => {
             let to_backup = match to_backup {
@@ -89,7 +90,7 @@ fn run(commands: &Commands, config: Config<Initialized>) -> Result<()> {
 
             let kind = fs::symlink_metadata(to_backup)?.file_type();
             if kind.is_dir() {
-                todo!()
+                backup_folder(to_backup, &config)?;
             } else if kind.is_file() {
                 backup_file(to_backup, &config)?;
             } else if kind.is_symlink() {
@@ -109,6 +110,21 @@ fn run(commands: &Commands, config: Config<Initialized>) -> Result<()> {
                 restore_symlink(&config, &name)?;
             }
         }
+        Commands::Config { inst } => match inst {
+            ConfigCommand::ShowDir => println!("{}", config.backup_dir()?.display()),
+            ConfigCommand::SetCompressionLevel { level } => config.set_compression_level(*level)?,
+            ConfigCommand::SetPath { path, moving } => {
+                if *moving {
+                    std::process::Command::new("cp")
+                        .arg("-r")
+                        .arg(config.backup_dir()?.join("."))
+                        .arg(path)
+                        .status()?;
+                }
+                config.set_backup_path_to(&path)?;
+            }
+        },
+
         _ => todo!(),
     }
     Ok(())

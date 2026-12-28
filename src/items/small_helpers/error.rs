@@ -1,6 +1,6 @@
 use std::fs::FileType;
 use std::num::{ParseIntError, TryFromIntError};
-use std::path::PathBuf;
+use std::path::{PathBuf, StripPrefixError};
 use std::string::FromUtf8Error;
 use std::time::SystemTimeError;
 
@@ -45,8 +45,8 @@ pub(crate) enum SnapError {
 
     #[error(transparent)]
     Utf8(#[from] FromUtf8Error),
-    #[error("ExpectedFolder but found {}",self.as_display())]
-    ExpectedFolder(FileType),
+    #[error("ExpectedFolder but found ")]
+    ExpectedFolder,
 
     #[error("expected file {0}")]
     ExpectedFile(PathBuf),
@@ -57,6 +57,9 @@ pub(crate) enum SnapError {
     CoulntFind(FileName),
     #[error("ExpectedSymlink")]
     ExpectedSymlink,
+
+    #[error(transparent)]
+    StripPrefix(#[from] StripPrefixError),
 }
 
 pub(crate) type Result<T> = std::result::Result<T, SnapError>;

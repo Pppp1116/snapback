@@ -101,8 +101,7 @@ impl Config<Initialized> {
         let path = fs::canonicalize(path)?;
 
         if !path.is_dir() {
-            let file_type = path.metadata()?.file_type();
-            return Err(SnapError::ExpectedFolder(file_type));
+            return Err(SnapError::ExpectedFolder);
         }
 
         let settings_path = get_settings_path()?;

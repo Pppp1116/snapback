@@ -1,9 +1,12 @@
 use std::fs;
-use std::path::Path;
+use std::ops::Deref;
+use std::path::{Path, PathBuf};
 
-use crate::items::footer::Footer;
+use blake3::Hash;
+
+use crate::items::footer::{Footer, Hashed};
 use crate::items::small_helpers::config::{Config, Initialized};
-use crate::items::small_helpers::error::Result;
+use crate::items::small_helpers::error::{Result, SnapError};
 use crate::items::small_helpers::name::{FileName, Natural};
 use crate::items::symlink::Symlink;
 
@@ -22,18 +25,64 @@ pub(crate) fn backup_file(file_path: &Path, config: &Config<Initialized>) -> Res
 
     Ok(())
 }
+pub(crate) fn backup_file_to(
+    file_path: &Path,
+    config: &Config<Initialized>,
+    dst: &Path,
+) -> Result<Footer<Hashed>> {
+    let level = config.compression_level();
+
+    //get the natural file name from path, and randomize it
+    let file_name = FileName::<Natural>::try_from(dst)?.randomize();
+
+    //create footer
+    let footer = Footer::new(file_path.to_path_buf())?;
+
+    //save footer
+    let footer = footer.create(level, &dst.with_file_name(file_name))?;
+
+    Ok(footer)
+}
 
 pub(crate) fn backup_symlink(config: &Config<Initialized>, src: &Path) -> Result<()> {
     let backup = config.backup_dir()?;
-
+    backup_symlink_to(
+        config,
+        src,
+        &backup.join(src.file_name().ok_or(SnapError::InvalidFileName)?),
+    )?;
+    Ok(())
+}
+pub(crate) fn backup_symlink_to(
+    config: &Config<Initialized>,
+    src: &Path,
+    dst: &Path,
+) -> Result<Symlink> {
     //read file_name normal and convert to random
-    let file_name = FileName::new(src)?.randomize();
+    let file_name = FileName::new(src.file_name().ok_or(SnapError::InvalidFileName)?)?.randomize();
 
     let symlink = Symlink::new(src.to_path_buf())?;
 
-    symlink.save(backup.join(file_name))?;
+    symlink.save(dst.with_file_name(&file_name))?;
 
-    Ok(())
+    Ok(symlink)
+}
+
+//From here On is
+struct Offset(u64);
+
+enum FolderEntry {
+    File {
+        offset: Offset,
+        path: PathBuf,
+        hash: Hash,
+    },
+    Folder {
+        path: PathBuf,
+    },
+    Symlink {
+        symlink: Symlink,
+    },
 }
 
 #[cfg(test)]

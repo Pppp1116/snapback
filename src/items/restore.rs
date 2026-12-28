@@ -23,7 +23,7 @@ pub(crate) fn restore_file(config: &Config<Initialized>, name: &FileName) -> Res
     let mut file = File::open(path)?;
 
     //restore footer
-    let _footer = Footer::restore(&mut file)?;
+    let _ = Footer::restore(&mut file)?;
 
     Ok(())
 }
