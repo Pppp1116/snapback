@@ -13,10 +13,10 @@ use encode_macro::Encode;
 use crate::io::atomic_writer::{AtommicWriter, Finalize};
 use crate::io::hash_writer::HashWriter;
 use crate::io::readers::BufferIterator;
-use crate::small_helpers::config::{MAX_COMPRESSION_LEVEL, MIN_COMPRESSION_LEVEL};
-use crate::small_helpers::decoding::Encode;
-use crate::small_helpers::error::{Result, SnapError};
-use crate::small_helpers::time::Time;
+use crate::items::small_helpers::config::{MAX_COMPRESSION_LEVEL, MIN_COMPRESSION_LEVEL};
+use crate::items::small_helpers::decoding::Encode;
+use crate::items::small_helpers::error::{Result, SnapError};
+use crate::items::small_helpers::time::Time;
 
 #[cfg(test)]
 #[macro_export]
@@ -123,10 +123,7 @@ pub(crate) type HashBytes = [u8; 32];
 
 #[derive(Encode, Debug, PartialEq, Eq)]
 #[cfg_attr(test, derive(TypeGenerator, Clone))]
-pub(crate) struct Unhashed(
-    //the path where compressed will be written
-    #[cfg_attr(test, generator(produce::<String>().map_gen(PathBuf::from)))] PathBuf,
-);
+pub(crate) struct Unhashed;
 
 #[derive(Encode, Debug, PartialEq, Eq)]
 #[cfg_attr(test, derive(TypeGenerator, Clone))]
@@ -149,12 +146,12 @@ impl<T> Footer<T> {
     }
 }
 impl Footer<Unhashed> {
-    pub(crate) fn new(path: impl Into<PathBuf>, dst: impl Into<PathBuf>) -> Result<Self> {
+    ///`dst` is important, be sure that its randomized
+    pub(crate) fn new(path: impl Into<PathBuf>) -> Result<Self> {
         let metadata = ItemMetadata::new(path)?;
-        let dst = unique_path(dst.into())?;
 
         Ok(Self {
-            hash: Unhashed(dst),
+            hash: Unhashed,
             times: 0.try_into()?,
             metadata,
         })
@@ -217,10 +214,14 @@ impl Footer<Unhashed> {
         Ok(header)
     }
 
-    ///saves the file in location
-    pub(crate) fn create(&self, level: i32) -> Result<Footer<Hashed>> {
+    ///saves the file in location specified
+    ///auto creates
+    pub(crate) fn create(&self, level: i32, dst: &impl AsRef<Path>) -> Result<Footer<Hashed>> {
+        let dst = dst.as_ref();
+
         let mut reader = File::open(&self.metadata.path)?;
-        let dst = AtommicWriter::new(&self.hash.0)?;
+        let dst = AtommicWriter::new(dst)?;
+
         self.create_inner(&mut reader, dst, level)
     }
 }
@@ -249,7 +250,13 @@ impl Footer<Hashed> {
 
         Ok(offset)
     }
-    pub(crate) fn read_footer<R: Seek + Read>(reader: &mut R) -> Result<(Footer<Hashed>, u64)> {
+    pub(crate) fn read(path: impl AsRef<Path>) -> Result<Footer<Hashed>> {
+        let mut file = File::open(path.as_ref())?;
+
+        let (footer, _) = Footer::read_footer(&mut file)?;
+        Ok(footer)
+    }
+    pub fn read_footer<R: Seek + Read>(reader: &mut R) -> Result<(Footer<Hashed>, u64)> {
         let offset = Footer::get_offset(reader)?;
         let footer = Footer::<Hashed>::decode(reader)?;
         inject_io!(reader.rewind())?;
@@ -294,19 +301,10 @@ impl Footer<Hashed> {
             fs::create_dir_all(parent)?;
         }
 
-        let mut file = match OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .open(&footer.metadata.path)
-        {
-            Ok(f) => f,
-            Err(e) if e.kind() == ErrorKind::AlreadyExists => {
-                return Err(SnapError::DestinationAlreadyExists(footer.metadata.path));
-            }
-            Err(e) => return Err(e.into()),
-        };
+        let mut file = AtommicWriter::new(&footer.metadata.path)?;
 
         footer.restore_inner(offset, reader, &mut file)?;
+        file.finalize()?;
 
         Ok(footer)
     }
@@ -327,9 +325,8 @@ mod tests {
     use bolero::generator::produce;
     use tempfile::tempdir;
 
-    use crate::io::atomic_writer::AtommicWriter;
     use crate::items::footer::{Footer, Hashed, Unhashed};
-    use crate::small_helpers::decoding::Encode;
+    use crate::items::small_helpers::decoding::Encode;
 
     #[test]
     fn create() {
@@ -346,11 +343,9 @@ mod tests {
 
         file.write_all(data).unwrap();
 
-        let footer = Footer::new(src, dst.clone()).unwrap();
+        let footer = Footer::new(src).unwrap();
 
-        let mut file = File::open(footer.metadata.path.clone()).unwrap();
-        let writer = AtommicWriter::new(&dst).unwrap();
-        let footer = footer.create_inner(&mut file, writer, 3).unwrap();
+        let footer = footer.create(3, &dst).unwrap();
 
         let mut file = File::open(dst).unwrap();
 

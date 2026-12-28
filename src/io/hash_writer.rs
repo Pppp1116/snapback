@@ -2,7 +2,7 @@ use std::io::{BufWriter, Write};
 
 use blake3::Hash;
 
-use crate::small_helpers::error::Result;
+use crate::items::small_helpers::error::Result;
 
 pub(crate) trait CryptHasher {
     type Output;

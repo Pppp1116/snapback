@@ -1,6 +1,6 @@
 use std::io::{Read, Seek};
 
-use crate::small_helpers::error::Result;
+use crate::items::small_helpers::error::Result;
 
 pub(crate) struct BufferIterator<F: Read + Seek, const BUFFER_SIZE: usize = { 1024 * 1024 }> {
     reader: F,

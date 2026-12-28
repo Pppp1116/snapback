@@ -5,7 +5,7 @@ use std::path::Path;
 use blake3::Hash;
 
 use crate::io::readers::BufferIterator;
-use crate::small_helpers::error::Result;
+use crate::items::small_helpers::error::Result;
 
 pub(crate) struct HashReader<R: Read> {
     src: R,

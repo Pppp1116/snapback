@@ -6,9 +6,9 @@ use bolero::TypeGenerator;
 use bolero::generator::*;
 use encode_macro::Encode;
 
-use crate::small_helpers::decoding::Encode;
-use crate::small_helpers::error::{Result, SnapError};
-use crate::small_helpers::time::Time;
+use crate::items::small_helpers::decoding::Encode;
+use crate::items::small_helpers::error::{Result, SnapError};
+use crate::items::small_helpers::time::Time;
 
 //Metadata related to an File
 #[derive(Debug, Encode, PartialEq, Eq, Clone)]
@@ -40,8 +40,8 @@ mod tests {
     use std::path::Path;
 
     use crate::items::metadata::ItemMetadata;
-    use crate::small_helpers::decoding::Encode;
-    use crate::small_helpers::time::Time;
+    use crate::items::small_helpers::decoding::Encode;
+    use crate::items::small_helpers::time::Time;
 
     #[test]
     fn derive_macro() {

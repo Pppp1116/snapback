@@ -4,8 +4,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use chrono::{DateTime, Local};
 use encode_macro::Encode;
 
-use crate::small_helpers::decoding::Encode;
-use crate::small_helpers::error::Result;
+use crate::items::small_helpers::decoding::Encode;
+use crate::items::small_helpers::error::Result;
 
 #[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Encode, PartialEq, Eq, Clone)]

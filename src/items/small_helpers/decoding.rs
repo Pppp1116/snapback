@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use blake3::OUT_LEN;
 
-use crate::small_helpers::error::{Result, SnapError};
+use crate::items::small_helpers::error::{Result, SnapError};
 
 pub(crate) trait Encode {
     const ENCODE_SIZE: Option<usize>;

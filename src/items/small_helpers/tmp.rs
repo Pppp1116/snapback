@@ -4,10 +4,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::random::{Rng, SystemRng};
 
-use crate::small_helpers::error::SnapError::InvalidFileName;
-use crate::small_helpers::error::{Result, SnapError};
-use crate::small_helpers::name::FileName;
-
+use crate::items::small_helpers::error::{Result, SnapError};
+use crate::items::small_helpers::time;
 #[inline]
 pub(crate) fn tmp_path(dst: &Path) -> Result<(PathBuf, File)> {
     let bytes = random_bytes::<16>();
@@ -34,7 +32,7 @@ pub(crate) fn validate_file_name(name: &OsStr) -> Result<()> {
     {
         return Ok(());
     }
-    Err(InvalidFileName)
+    Err(SnapError::InvalidFileName)
 }
 
 pub(crate) const SUFFIX_SIZE: usize = 8;
