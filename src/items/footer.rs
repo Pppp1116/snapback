@@ -60,7 +60,7 @@ impl Display for ItemMetadata {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "Original File Path: {}\nBackup Date: {}",
+            "\n File Path: {}\nBackup Date: {}",
             self.path.display(),
             self.time
         )

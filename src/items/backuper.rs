@@ -25,6 +25,10 @@ pub(crate) fn backup_file(file_path: &Path, config: &Config<Initialized>) -> Res
 
     Ok(())
 }
+pub(crate) fn read_file_footer(file_path: &Path) -> Result<Footer<Hashed>> {
+    let footer = Footer::read(file_path)?;
+    Ok(footer)
+}
 pub(crate) fn backup_file_to(
     file_path: &Path,
     config: &Config<Initialized>,
@@ -68,6 +72,9 @@ pub(crate) fn backup_symlink_to(
     Ok(symlink)
 }
 
+pub(crate) fn read_symlink(path: &Path) -> Result<Symlink> {
+    Symlink::read(path)
+}
 //From here On is
 struct Offset(u64);
 
