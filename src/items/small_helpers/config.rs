@@ -171,9 +171,9 @@ fn ask_backup_path() -> Result<PathBuf> {
 }
 #[cfg(test)]
 impl Config<Initialized> {
-    pub(crate) fn new_testing(path: impl Into<PathBuf>, level: i32) -> Self {
+    pub(crate) fn new_testing(path: PathBuf, level: i32) -> Self {
         Config::<Initialized> {
-            backup_path: path.into(),
+            backup_path: path,
             compression_level: Cell::new(level),
         }
     }
@@ -251,7 +251,7 @@ mod tests {
         let settings_path = dir.path().join("settings");
         let backup_path = dir.path().join("backup");
         let future_path = dir.path().join("future");
-        let mut config = Config::new_testing(&backup_path, 7);
+        let mut config = Config::new_testing(backup_path.to_path_buf(), 7);
 
         config
             .set_backup_path_to_inner(&future_path, &settings_path)
