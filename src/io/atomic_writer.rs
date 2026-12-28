@@ -16,7 +16,7 @@ pub(crate) struct AtommicWriter {
 }
 
 impl AtommicWriter {
-    pub(crate) fn new(dst: impl Into<PathBuf>) -> Result<Self> {
+    pub(crate) fn new_overwrite(dst: impl Into<PathBuf>) -> Result<Self> {
         let dst = dst.into();
         let (path, tmp_file) = tmp_path(&dst)?;
 
@@ -26,6 +26,18 @@ impl AtommicWriter {
             tmp: BufWriter::new(tmp_file),
             committed: false,
         })
+    }
+    pub(crate) fn new(dst: impl Into<PathBuf>) -> Result<Self> {
+        let dst = dst.into();
+
+        if dst.exists() {
+            println!("Aborting:");
+            println!("Theres already a item at {}.", dst.display());
+
+            return Err(SnapError::DestinationAlreadyExists(dst.into()));
+        }
+
+        Self::new_overwrite(dst)
     }
     pub(crate) fn commit(&mut self, data: &[u8]) -> Result<u64> {
         self.tmp.write_all(data)?;
@@ -131,7 +143,7 @@ mod tests {
         }
         {
             //do not flush it
-            let mut writer = AtommicWriter::new(dst.clone()).unwrap();
+            let mut writer = AtommicWriter::new_overwrite(dst.clone()).unwrap();
             writer.write_all(&data.as_bytes()).unwrap();
         }
 

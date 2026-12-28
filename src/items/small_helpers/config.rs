@@ -123,7 +123,7 @@ impl Config<Initialized> {
         settings_path: impl AsRef<Path>,
     ) -> Result<()> {
         let path = path.as_ref();
-        let mut file = AtommicWriter::new(settings_path.as_ref())?;
+        let mut file = AtommicWriter::new_overwrite(settings_path.as_ref())?;
 
         let mut settings = Config::<Initialized> {
             backup_path: path.into(),

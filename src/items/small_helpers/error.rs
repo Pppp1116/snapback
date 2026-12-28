@@ -1,9 +1,6 @@
-use std::array::TryFromSliceError;
-use std::ffi::OsString;
 use std::fs::FileType;
 use std::num::{ParseIntError, TryFromIntError};
-use std::path::{PathBuf, StripPrefixError};
-use std::str::Utf8Error;
+use std::path::PathBuf;
 use std::string::FromUtf8Error;
 use std::time::SystemTimeError;
 
@@ -58,6 +55,8 @@ pub(crate) enum SnapError {
 
     #[error("couldnt find ")]
     CoulntFind(FileName),
+    #[error("ExpectedSymlink")]
+    ExpectedSymlink,
 }
 
 pub(crate) type Result<T> = std::result::Result<T, SnapError>;
