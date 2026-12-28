@@ -11,7 +11,6 @@ use rustix;
 use rustix::fs::{CWD, RenameFlags};
 use small_helpers::error::Result;
 
-use crate::items::backupper::Backup;
 use crate::small_helpers::config::{
     Config, Initialized, MAX_COMPRESSION_LEVEL, MIN_COMPRESSION_LEVEL,
 };

@@ -180,7 +180,7 @@ impl Config<Initialized> {
 }
 
 fn get_settings_path() -> Result<PathBuf> {
-    let home = std::env::home_dir().ok_or(SnapError::Custom("no home detected"))?;
+    let home = std::env::home_dir().ok_or(SnapError::NoHomeDir)?;
     Ok(home.join(".config").join(APP_NAME))
 }
 

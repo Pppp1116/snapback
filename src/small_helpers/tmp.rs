@@ -4,9 +4,9 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::random::{Rng, SystemRng};
 
-
 use crate::small_helpers::error::SnapError::InvalidFileName;
 use crate::small_helpers::error::{Result, SnapError};
+use crate::small_helpers::name::FileName;
 
 #[inline]
 pub(crate) fn tmp_path(dst: &Path) -> Result<(PathBuf, File)> {
@@ -38,26 +38,8 @@ pub(crate) fn validate_file_name(name: &OsStr) -> Result<()> {
 }
 
 pub(crate) const SUFFIX_SIZE: usize = 8;
-/// joins to the filename a randomized ammount of bytes
-pub(crate) fn unique_path(path: impl AsRef<Path>) -> Result<PathBuf> {
-    let path = path.as_ref();
 
-    let bytes = random_bytes::<SUFFIX_SIZE>();
-
-    let suffix = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
-
-    let mut name = path
-        .file_name()
-        .ok_or(SnapError::InvalidFileName)?
-        .to_os_string();
-
-    name.push("-");
-    name.push(suffix);
-
-    Ok(path.join(name))
-}
-
-fn random_bytes<const N: usize>() -> [u8; N] {
+pub(crate) fn random_bytes<const N: usize>() -> [u8; N] {
     let mut random = SystemRng;
     let mut size = [0u8; N];
     random.fill_bytes(&mut size);
